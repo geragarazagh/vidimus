@@ -175,7 +175,8 @@ extension Player {
         case .next, .previous, .chapter, .unchapter, .full: return false
         }
         // Paused, the controls are away; what a key has done to the place or the sound is seen on them.
-        if !playing, s.act != .small { called += 1 }
+        // (Play shows them itself on a pause; a frame is stepped to by who looks at the picture.)
+        if !playing, ![.small, .play, .frame, .unframe].contains(s.act) { called += 1 }
         return true
     }
 }

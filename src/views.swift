@@ -482,9 +482,9 @@ struct Main: View {
         let columns = Binding<NavigationSplitViewVisibility>(get: { lib.whole || !sidebar || bare ? .detailOnly : .all }, set: { if !lib.whole, !bare { sidebar = $0 != .detailOnly; UserDefaults.standard.set(sidebar, forKey: "sidebar") } })
         let at: Pick? = switch lib.screen { case .list, .downloads, .part: .screen(lib.screen); case .channel(let c): lib.follower(of: c).map { .followed($0, c) }; case .watch(_, let q?) where lib.reeling: .screen(q); default: nil }
         let sel = Binding<Pick?>(get: { at }, set: { p in
-            guard p != at else { return }
-            // Chosen by the mouse the arrows go to the videos, not on through the sidebar.
+            // Chosen by the mouse the arrows go to the videos, not on through the sidebar; a press on the row that is shown already does as much.
             if NSApp.currentEvent?.type == .leftMouseUp || NSApp.currentEvent?.type == .leftMouseDown { DispatchQueue.main.async { if lib.naming == nil { NSApp.keyWindow?.makeFirstResponder(nil) } } }
+            guard p != at else { return }
             switch p { case .screen(let s): lib.go(s); case .followed(let who, let c): if who != lib.active { lib.hand(to: who) }; lib.go(.channel(c)); case nil: break }
         })
         NavigationSplitView(columnVisibility: columns) {

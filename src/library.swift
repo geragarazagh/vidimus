@@ -296,14 +296,14 @@ indirect enum Screen: Codable, Hashable { case blank, list(Person, YouTube.List)
     @ObservationIgnored private var late: [String: (part: Double, at: Double, when: Date)] = [:]
     /// The videos in the lists of one account.
     private func of(_ p: Person, _ f: (inout Video) -> Void) {
-        for (s, l) in feeds { switch s { case .list(p, _), .part(p, _): for (i, x) in l.items.enumerated() { if case .video(var v) = x { f(&v); if .video(v) != x { l.items[i] = .video(v) } } }; default: break } }
+        for (s, l) in feeds { switch s { case .list(p, _), .part(p, _), .search, .channel, .playlist: for (i, x) in l.items.enumerated() { if case .video(var v) = x { f(&v); if .video(v) != x { l.items[i] = .video(v) } } }; default: break } }
     }
     /// A list read in the first minutes after may not know it yet.
     func known(_ s: Screen, _ l: [Item]) -> [Item] {
         guard !late.isEmpty else { return l }
         switch s { case .list(let p, _), .part(let p, _): return l.map { x in guard case .video(var v) = x, let w = late["\(p.id) \(v.id)"], w.when > .now - 120 else { return x }; v.seen = w.part; v.from = w.at > 0 ? w.at : nil; return .video(v) }; default: return l }
     }
-    private func forget(_ p: Person, _ id: String? = nil) { for k in late.keys where id.map({ k == "\(p.id) \($0)" }) ?? k.hasPrefix(p.id + " ") { late[k] = nil }; of(p) { v in if id == nil || v.id == id { v.seen = nil; v.from = nil } } }
+    private func forget(_ p: Person, _ id: String? = nil) { for k in late.keys where id.map({ k == "\(p.id) \($0)" }) ?? k.hasPrefix(p.id + " ") { late[k] = nil }; if let id { Places.shared[id] = 0 } else { Places.shared.clear() }; of(p) { v in if id == nil || v.id == id { v.seen = nil; v.from = nil } } }
     /// Its page is opened: the dot of something new goes.
     func seen(_ id: String) { for p in has.keys { note(p) { h in if let i = h.follows.firstIndex(where: { $0.id == id }) { h.follows[i].fresh = false } } } }
     func follows(_ id: String, _ p: Person?) -> Bool { p.flatMap { has[$0]?.follows.contains { $0.id == id } } ?? false }
@@ -695,13 +695,19 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
 
     /// What is typed or pasted into the search field: a link is opened, words are searched for.
     func search() {
+        // A link is a link wherever the field looks.
+        if here, place != nil, link(query) { return }
         guard here, place != nil else { search(query); return }
         if case .channel = screen, let f = shown { let q = query.trimmingCharacters(in: .whitespacesAndNewlines); f.find = q.isEmpty ? nil : q; anew(f) }
     }
     func search(_ words: String) {
         let q = words.trimmingCharacters(in: .whitespacesAndNewlines); guard !q.isEmpty else { return }
-        if q.contains("."), !q.contains(" "), let u = URL(string: q.hasPrefix("http") ? q : "https://" + q), open(u) { query = ""; return }
-        go(.search(q))
+        if !link(q) { go(.search(q)) }
+    }
+    private func link(_ s: String) -> Bool {
+        let q = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.contains("."), !q.contains(" "), let u = URL(string: q.hasPrefix("http") ? q : "https://" + q), open(u) else { return false }
+        query = ""; return true
     }
     /// A link to YouTube, from Telegram or anywhere else.
     @discardableResult func open(_ u: URL) -> Bool {

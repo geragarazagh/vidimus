@@ -180,14 +180,16 @@ struct Subtitle: View {
 }
 
 /// Comes with a sponsor, stands some seconds, then only with the controls.
+/// It stands over the controls and is of their size: it grew with the letters of the whole window, and at 150 % was half as big again as the bar under it.
 struct SkipButton: View {
     var player: Player
+    @Environment(\.bar) private var bar
     /// Skipped by itself a moment ago: the way back.
     private var back: Bool { player.gap == nil }
     var body: some View {
         Button { if back { player.back() } else { player.pass() } } label: {
-            HStack(spacing: 7) { Text(back ? "Undo Skip" : "Skip Sponsor"); Image(systemName: back ? "arrow.uturn.backward" : "forward.fill").font(.system(size: z(11))) }
-                .font(.system(size: z(14), weight: .semibold)).foregroundStyle(.white).padding(.horizontal, z(16)).frame(height: z(36)).contentShape(Capsule())
+            HStack(spacing: 6 * bar) { Text(back ? "Undo Skip" : "Skip Sponsor"); Image(systemName: back ? "arrow.uturn.backward" : "forward.fill").font(.system(size: 9 * bar)) }
+                .font(.system(size: 12 * bar, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 12 * bar).frame(height: 28 * bar).contentShape(Capsule())
         }
         .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).hand().help(back ? "Undo Skip (⌘Z)" : "Skip Sponsor (Return)").environment(\.colorScheme, .dark)
     }
@@ -242,7 +244,7 @@ struct VideoBox: View {
             }
             // Over the place of the controls and, if they are on, of two lines of subtitles, so that whatever comes or goes there it stays where the hand is.
             .overlay(alignment: .bottomTrailing) {
-                if player.gap != nil && (shown || player.offers) || player.undoes != nil, player.fault == nil { SkipButton(player: player).padding(.trailing, lib.whole ? 24 : 14).padding(.bottom, (lib.whole ? 24 : 14) + 46 * min(Scale.shared.k, max(0.82, g.size.width / 800)) + 12 + (player.subtitles ? z(max(14, g.size.height * 0.032)) * 2.5 + 22 : 0)).transition(.opacity) }
+                if player.gap != nil && (shown || player.offers) || player.undoes != nil, player.fault == nil { SkipButton(player: player).environment(\.bar, min(Scale.shared.k, max(0.82, g.size.width / 800))).padding(.trailing, lib.whole ? 24 : 14).padding(.bottom, (lib.whole ? 24 : 14) + 46 * min(Scale.shared.k, max(0.82, g.size.width / 800)) + 12 + (player.subtitles ? z(max(14, g.size.height * 0.032)) * 2.5 + 22 : 0)).transition(.opacity) }
             }
             .translationTask(player.lacking) { s in nonisolated(unsafe) let s = s; try? await s.prepareTranslation(); player.fetched() }
             .coordinateSpace(.named("film"))
@@ -643,7 +645,7 @@ struct WatchView: View {
     private var facts: String { w.page.map { [$0.views, $0.date, $0.ago].filter { !$0.isEmpty }.joined(separator: "  ") } ?? "" }
     /// With the like just given, where YouTube tells the number whole.
     private func likes(_ on: Bool) -> String? {
-        guard let p = w.page else { return "" }          // its place is kept, so that the row does not move when it comes
+        guard let p = w.page else { return w.fault == nil ? "" : nil }          // its place is kept, so that the row does not move when it comes
         guard !p.likes.isEmpty else { return nil }
         guard let n = Int(p.likes.replacing(",", with: "")), let was = p.liked, was != on else { return p.likes }
         return max(0, n + (on ? 1 : -1)).formatted(.number.locale(Locale(identifier: "en_US")))

@@ -413,7 +413,7 @@ import Observation
     /// One picture on or back, standing still.
     func frame(_ n: Int) { guard let item, !live else { return }; if wants { pause() }; begun(); item.step(byCount: n); place.seconds = item.currentTime().seconds }
     /// A tenth of the video by its number.
-    func tenth(_ n: Int) { if !live, place.length > 0 { seek(place.length * Double(n) / 10) } }
+    func tenth(_ n: Int) { if !live, place.length > 0 { seek(place.length * Double(n) / 10); if !playing { called += 1 } } }
     func faster(_ d: Float) { speed(min(fastest, max(Self.slowest, ((rate + d) * 100).rounded() / 100))) }
     static let slowest: Float = 0.25
     /// Over 2× AVPlayer with a picture begins a stream anew some fifteen times a second, H.264 and VP9 alike, and YouTube shuts it out (measured 2026-12-26);

@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 /// The keys, the mouse and the menus of both apps; the windows themselves are windows.swift. An app adds its own to it and changes nothing of it.
 @MainActor class Shell: NSObject, NSApplicationDelegate, NSMenuItemValidation {
@@ -140,8 +141,8 @@ import SwiftUI
         NSApp.windowsMenu = bar.items.last?.submenu
         return bar
     }
-    /// Or another window has the keyboard: Google's page, a file panel.
-    var typing: Bool { if let k = NSApp.keyWindow, Desk.shared.frame(k) == nil { return true }; return (window?.firstResponder as? NSText)?.isEditable == true }
+    /// Or it is typed elsewhere: into Google's page, a file panel. The small player and the window of a download take the keyboard and type nothing.
+    var typing: Bool { if let k = NSApp.keyWindow, Desk.shared.frame(k) == nil { return (k.firstResponder as? NSText)?.isEditable == true || k.contentView is WKWebView || k is NSSavePanel }; return (window?.firstResponder as? NSText)?.isEditable == true }
     @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
         if let a = allows(i) { return a }
         return switch i.action {
