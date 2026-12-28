@@ -12,7 +12,7 @@ A YouTube player for macOS 27 in Swift 6 and SwiftUI, with no web page in it but
 ## Build
 
 - `./build` needs Xcode 27 and signs ad hoc; an ad hoc copy has a new signature every time, so macOS asks for the Keychain again after each build. `SIGN_ID` names a Developer ID.
-- `CHECK=FILE.swift ./build` puts in a file with `enum Stub { static func answer(_ end: String, _ body: [String: Any]) -> J? }` that answers in place of an account; `VIDIMUS_HOME=FOLDER` gives the app a folder of its own, where the sign-ins lie as files and the real ones are not touched.
+- `CHECK=FILE.swift ./build` puts in a file with `enum Stub { static func answer(_ end: String, _ body: [String: Any]) -> J?; static let folder: String? }` that answers in place of an account; `VIDIMUS_HOME=FOLDER` gives the app a folder of its own, where the sign-ins lie as files and the real ones are not touched.
 
 ## What must stay true
 

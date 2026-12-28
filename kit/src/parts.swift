@@ -52,7 +52,7 @@ extension View { func turns(_ icon: String) -> some View { contentTransition(.op
 
 /// A button that is now on or off, as Apple's own (Favorite in Photos and in Music, macOS 27.2, 60 frames a second, 2026-12-27): the sign is another one in
 /// the next frame and nothing in it moves; what is soft is the light under it, there with the pointer, brighter at the press and gone in some 0.4 s.
-/// Before it was a fade with a bounce over it («дёрнулась, прыгнула»); the system's `.replace` shrinks the sign to nothing on the way, for 0.55 s.
+/// Before it was a fade with a bounce over it; the system's `.replace` shrinks the sign to nothing on the way, for 0.55 s.
 extension View { func becomes(_ icon: String) -> some View { contentTransition(.identity).transaction(value: icon) { $0.animation = nil } } }
 /// A tick that comes for a moment fades; a state turns at once.
 struct Turning: ViewModifier { var icon: String, soft: Bool; func body(content: Content) -> some View { if soft { content.turns(icon) } else { content.becomes(icon) } } }
@@ -194,8 +194,9 @@ struct Loudness: View {
     @GestureState private var from: Float?
     private func c(_ x: CGFloat) -> CGFloat { x * size }
     var body: some View {
-        let open = over || from != nil, v = muted ? 0 : value, n = (muted ? "Sound On" : "Mute") + keys
-        Button(action: mute) {
+        let open = over || from != nil, v = muted ? 0 : value, n = (v == 0 ? "Sound On" : "Mute") + keys
+        // Drawn down to nothing it is as good as muted, and the sign brings the sound back from there too.
+        Button { if !muted, value == 0 { loud(0.5) } else { mute() } } label: {
             Image(systemName: v == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(v)).font(.system(size: c(14), weight: .medium)).turns(v == 0 ? "0" : "1").frame(width: c(28), height: c(36)).contentShape(Rectangle())
         }.buttonStyle(.plain).hand().foregroundStyle(dim).help(n).accessibilityLabel(n)
             .overlay(alignment: .bottom) {

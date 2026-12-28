@@ -57,6 +57,8 @@ struct Settings: View {
     private static var window: NSWindow?
     static var number: Int { window?.windowNumber ?? 0 }
     static func show(keys: Bool? = nil) {
+        // Made anew each time it is opened: a terminal may have changed something since.
+        if window?.isVisible != true { window = nil }
         let w = window ?? {
             let c = NSTabViewController(); c.tabStyle = .toolbar
             @MainActor func pane(_ name: String, _ sign: String, _ v: some View) { let h = NSHostingController(rootView: v); h.sizingOptions = .preferredContentSize; h.title = name; let i = NSTabViewItem(viewController: h); i.label = name; i.image = NSImage(systemSymbolName: sign, accessibilityDescription: nil); c.addTabViewItem(i) }
@@ -87,7 +89,7 @@ struct KeysPane: View {
             }
             HStack(spacing: 2) {
                 Menu {
-                    ForEach(Shortcut.Act.Group.allCases, id: \.self) { g in Section(g.rawValue) { ForEach(Shortcut.Act.allCases.filter { $0.group == g }, id: \.self) { a in Button(a.name) { keys.record(keys.add(a)) } } } }
+                    ForEach(Shortcut.Act.Group.allCases, id: \.self) { g in Section(g.rawValue) { ForEach(Shortcut.Act.allCases.filter { $0.group == g }, id: \.self) { a in Button(a.name) { keys.record(keys.add(a), new: true) } } } }
                 } label: { Image(systemName: "plus").frame(width: 24, height: 22).contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Add a Shortcut").accessibilityLabel("Add a Shortcut")
                 Button(action: remove) { Image(systemName: "minus").frame(width: 24, height: 22).contentShape(.rect) }.buttonStyle(.plain).disabled(one == nil).help("Remove the Shortcut").accessibilityLabel("Remove the Shortcut")
                 Toggle("Works in Other Apps", isOn: .init(get: { one?.wide == true }, set: { if let one { keys.wide(one.id, $0) } })).disabled(one?.mayBeWide != true).padding(.leading, 8)

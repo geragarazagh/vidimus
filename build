@@ -20,7 +20,7 @@ for b in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do lipo $sp/Vers
 swiftc ${${FAST:+-Onone}:--O} -swift-version 6 -target arm64-apple-macos27.0 -F vendor -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   ${CHECK:+-DCHECK} ${CHECK:+$CHECK} kit/src/*.swift src/*.swift -o $c/MacOS/Vidimus
 cp Info.plist $c/; for k in CFBundleShortVersionString CFBundleVersion; do /usr/libexec/PlistBuddy -c "Set :$k $version" $c/Info.plist; done; /usr/libexec/PlistBuddy -c "Set :SUFeedURL $feed" $c/Info.plist
-cp Credits.html $c/Resources/; cp skills/vidimus/SKILL.md $c/Resources/; ditto kit/solver $c/Resources/solver
+cp Credits.html LICENSE THIRD-PARTY-LICENSES.md $c/Resources/; cp skills/vidimus/SKILL.md $c/Resources/; ditto kit/solver $c/Resources/solver
 xcrun actool $PWD/icon/AppIcon.icon $PWD/Assets.xcassets --compile $c/Resources --platform macosx --minimum-deployment-target 27.0 --app-icon AppIcon --accent-color AccentColor --output-partial-info-plist $tmp/p.plist >/dev/null
 
 # Hardened runtime and a timestamp are what notarisation asks for. An ad hoc build has no team, so dyld refuses the framework under library validation: only that build turns it off.

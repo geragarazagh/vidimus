@@ -50,7 +50,7 @@ struct Root: View {
                   window.contentLayoutRect.contains(e.locationInWindow), !(window.contentView?.hitTest(e.locationInWindow) is NSScroller) else { return e }
             lib.picked = []; return e
         }
-        control = Control(); Keys.shared.hear(); lib.begin(); Shelf.shared.go()
+        control = Control(); Keys.shared.hear(); lib.begin(); Shelf.sweep(); Shelf.shared.go()
     }
     /// The keys while a video is open: those of the settings, and YouTube's digits.
     override func key(_ code: UInt16, _ m: NSEvent.ModifierFlags, again: Bool) -> Bool {
@@ -64,6 +64,8 @@ struct Root: View {
             case .next: lib.step(video: 1)
             case .previous: lib.step(video: -1)
             case .full: lib.toggleWhole()
+            case .chapter: lib.step(chapter: 1)
+            case .unchapter: lib.step(chapter: -1)
             default: player.does(s)
             }
             return true
@@ -105,7 +107,7 @@ struct Root: View {
         if m.title == "Quality" {
             // A downloaded file has one height, and nothing is to be chosen.
             if let h = player.filed { let i = item(h > 0 ? "\(h)p" : "Auto", nil); i.state = .on; i.isEnabled = false; m.addItem(i); return }
-            for h in [0] + player.heights { let i = item(h == 0 ? "Auto" : "\(h)p", #selector(quality(_:))); i.representedObject = h; i.state = h == shownHeight ? .on : .off; m.addItem(i); if h == 0 { m.addItem(.separator()) } }
+            for h in [0] + player.heights { let i = item(h == 0 ? "Auto" + (shownHeight == 0 && player.height > 0 ? " (\(player.height)p)" : "") : "\(h)p", #selector(quality(_:))); i.representedObject = h; i.state = h == shownHeight ? .on : .off; m.addItem(i); if h == 0 { m.addItem(.separator()) } }
             return
         }
         let all = Store.shared.people

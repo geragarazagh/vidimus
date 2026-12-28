@@ -73,6 +73,7 @@ private enum Safe {
     static var open: SignIn?
     static let start = URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&hl=en&continue=" + "https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
     private let web: WKWebView, window: NSWindow, who: Person?, done: (Person) -> Void
+    private var place: NSKeyValueObservation?
 
     /// `who`: an account Google has signed out; nil: another one. Whichever account is then really signed in to, that one it is.
     static func show(_ who: Person?, _ done: @escaping (Person) -> Void) {
@@ -87,6 +88,8 @@ private enum Safe {
         window = NSWindow(contentRect: web.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
         window.title = who.map { "Sign In: \($0.name)" } ?? "Sign In"; window.contentView = web; window.isReleasedWhenClosed = false; window.delegate = self; web.navigationDelegate = self
+        // Whose page takes the password is to be seen.
+        place = web.observe(\.url, options: [.initial, .new]) { [weak self] w, _ in MainActor.assumeIsolated { self?.window.subtitle = w.url?.host() ?? "" } }
         web.load(URLRequest(url: Self.start)); window.center(); window.makeKeyAndOrderFront(nil)
     }
     func windowWillClose(_: Notification) { web.stopLoading(); if Self.open === self { Self.open = nil } }
@@ -105,7 +108,7 @@ private enum Safe {
             guard Set(c.keys).isSuperset(of: ["__Secure-3PAPISID", "LOGIN_INFO"]) else { throw Fault.refused("Google did not finish the sign-in.") }
             try Session.write(c, new)
             // One account under two names would mix its lists up: it is known by its handle, and an account already here is only signed in anew.
-            var card = try await YouTube.shared.account(new); let old = Person.cards.first { $0.handle == card.handle }
+            var card = try await YouTube.shared.account(new); let old = Person.cards.first { $0.handle == card.handle && ($0.handle.hasPrefix("@") || $0.id == who?.id) }          // without a channel the handle is only a name, and two may have one
             if let old { card.id = old.id; card.name = old.name } else { card.id = String(UUID().uuidString.prefix(8)).lowercased() }
             let p = Person(card.id); try Session.write(c, p); Person.put(card)
             window.close(); done(p)

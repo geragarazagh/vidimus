@@ -92,6 +92,18 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     func go() { for c in coming.reversed() where works.count < 2 && works[c.id] == nil && under[c.id]?.fault == nil { download(c) } }
     /// The line dropped: in half a minute it goes on by itself, so the ring stays.
     private func rest() { guard resting == nil else { return }; resting = Task { try? await Task.sleep(for: .seconds(30)); resting = nil; go() } }
+    /// The new copy was made while the old one lay there, so it is called «… 2»: the old one gone, it takes its name.
+    private static func named(_ new: String, as old: String, _ s: Shelf) -> String {
+        func at(_ f: String) -> URL { f.hasPrefix("/") ? URL(filePath: f) : usual.appending(path: f) }
+        let n = at(new), o = at(old), base = o.deletingPathExtension().lastPathComponent
+        guard n.deletingLastPathComponent() == o.deletingLastPathComponent(), n.pathExtension == o.pathExtension, n.lastPathComponent.hasPrefix(base + " "), !FileManager.default.fileExists(atPath: o.path), (try? FileManager.default.moveItem(at: n, to: o)) != nil else { return new }
+        return old
+    }
+    /// What a quit in the middle of a download left behind.
+    static func sweep() {
+        let t = FileManager.default.temporaryDirectory
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: t.path)) ?? [] where f.hasPrefix("vidimus-") { try? FileManager.default.removeItem(at: t.appending(path: f)) }
+    }
     /// Into the Trash, and Undo brings it back.
     func remove(_ id: String, _ undo: UndoManager) {
         // What cannot be reached is only taken off the list.
@@ -128,9 +140,9 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
                 let here = c.want.folder != nil && c.want.whole ? saved.first { $0.film && $0.video.id == c.video.id && $0.want?.most == c.want.most && !away.contains($0.id) }.map { ($0, url($0)) } : nil
                 let made = try await Fetch(c).run(here) { have, all in Task { @MainActor in if self.under[k] != nil { self.under[k] = Pace(part: all > 0 ? min(1, Double(have) / Double(all)) : 0, have: have, all: all) } } }
                 try Task.checkCancellation()
-                for s in made.reversed() {
+                for var s in made.reversed() {
                     // The one before it goes into the Trash, not away for good.
-                    if let old = saved.first(where: { $0.id == s.id }) { if url(old) != url(s) { try? FileManager.default.trashItem(at: url(old), resultingItemURL: nil) }; saved.removeAll { $0.id == s.id } }
+                    if let old = saved.first(where: { $0.id == s.id }) { if url(old) != url(s) { try? FileManager.default.trashItem(at: url(old), resultingItemURL: nil); s.file = Self.named(s.file, as: old.file, self) }; saved.removeAll { $0.id == s.id } }
                     saved.insert(s, at: 0)
                 }
                 write(); drop(k)

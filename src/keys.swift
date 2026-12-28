@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// One key and what it does. An action may have several keys, and one with an amount may stand several times (three speeds, two lengths of a jump).
 struct Shortcut: Codable, Identifiable, Equatable, Sendable {
-    enum Act: String, Codable, CaseIterable, Sendable { case speed, faster, slower, louder, quieter, mute, play, ahead, back, end, next, previous, frame, unframe, subtitles, full, small, show }
+    enum Act: String, Codable, CaseIterable, Sendable { case speed, faster, slower, louder, quieter, mute, play, ahead, back, end, next, previous, chapter, unchapter, frame, unframe, subtitles, full, small, show }
     var id = UUID()
     var act: Act
     var value: Double?
@@ -26,7 +26,7 @@ extension Shortcut.Act {
     var name: String {
         switch self {
         case .speed: "Speed"; case .faster: "Faster by"; case .slower: "Slower by"; case .louder: "Volume Up"; case .quieter: "Volume Down"; case .mute: "Mute"
-        case .play: "Play or Pause"; case .ahead: "Forward"; case .back: "Back"; case .end: "Go to End"; case .next: "Next Video"; case .previous: "Previous Video"
+        case .play: "Play or Pause"; case .ahead: "Forward"; case .back: "Back"; case .end: "Go to End"; case .next: "Next Video"; case .previous: "Previous Video"; case .chapter: "Next Chapter"; case .unchapter: "Previous Chapter"
         case .frame: "Next Frame"; case .unframe: "Previous Frame"; case .subtitles: "Subtitles"; case .full: "Full Screen"; case .small: "Picture in Picture"; case .show: "Show Controls"
         }
     }
@@ -42,7 +42,7 @@ extension Shortcut.Act {
     var limits: ClosedRange<Double>? { switch self { case .speed: 0.25...3; case .faster, .slower: 0.01...2; case .louder, .quieter: 1...100; case .ahead, .back: 0.5...3600; default: nil } }
     func told(_ v: Double) -> String { switch self { case .speed, .faster, .slower: Player.name(Float(v)); case .louder, .quieter: "\(v.formatted(.number.precision(.fractionLength(0...1))))%"; default: v < 60 || v.truncatingRemainder(dividingBy: 60) != 0 ? "\(v.formatted(.number.precision(.fractionLength(0...1)))) s" : "\(Int(v / 60)) min" } }
     /// Of use while the app is not seen.
-    var far: Bool { switch self { case .next, .previous, .frame, .unframe, .subtitles, .full, .show: false; default: true } }
+    var far: Bool { switch self { case .next, .previous, .chapter, .unchapter, .frame, .unframe, .subtitles, .full, .show: false; default: true } }
     /// Held down it goes on.
     var repeats: Bool { switch self { case .faster, .slower, .louder, .quieter, .ahead, .back, .frame, .unframe: true; default: false } }
 }
@@ -59,7 +59,7 @@ extension Shortcut.Act {
         Shortcut(.subtitles, nil, kVK_ANSI_C), Shortcut(.full, nil, kVK_ANSI_F),
     ]
     private(set) var all: [Shortcut]
-    /// Why the last key asked for was not taken.
+    /// Why the last key asked for was not taken, or from what it was.
     private(set) var refused: String?
     private init() { all = UserDefaults.standard.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([Shortcut].self, from: $0) } ?? Self.usual }
 
@@ -87,7 +87,7 @@ extension Shortcut.Act {
         guard let i = all.firstIndex(where: { $0.id == id }) else { return false }
         if let code, let why = Self.taken(code, m) { refused = why; return false }
         refused = nil
-        if let code { for j in all.indices where j != i && all[j].code == code && all[j].flags == m { all[j].code = nil; all[j].mods = 0; all[j].wide = nil } }
+        if let code { for j in all.indices where j != i && all[j].code == code && all[j].flags == m { refused = "\(Keycap.name(code, m)) was \(all[j].act.name)\(all[j].value.map { " " + all[j].act.told($0) } ?? "")."; all[j].code = nil; all[j].mods = 0; all[j].wide = nil } }
         all[i].code = code; all[i].mods = code == nil ? 0 : m.rawValue; if !all[i].mayBeWide { all[i].wide = nil }
         save(); return true
     }
@@ -115,8 +115,9 @@ extension Shortcut.Act {
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var away: NSObjectProtocol?
     /// The next key pressed is this one's. Esc leaves all as it was, Delete takes its key away, a press of the mouse or another window ends it.
-    func record(_ id: UUID) {
-        stop(); recording = id; refused = nil; hear()
+    /// `new`: its row was made for this; left without a key, it goes.
+    func record(_ id: UUID, new: Bool = false) {
+        stop(); recording = id; young = new; refused = nil; hear()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] e in
             guard let self else { return e }
             if e.type != .keyDown { stop(); return e }
@@ -126,7 +127,8 @@ extension Shortcut.Act {
         }
         away = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }
     }
-    func stop() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; if let away { NotificationCenter.default.removeObserver(away) }; away = nil; if recording != nil { recording = nil; hear() } }
+    @ObservationIgnored private var young = false
+    func stop() { if young, let r = recording { young = false; if all.first(where: { $0.id == r })?.code == nil { all.removeAll { $0.id == r }; save() } }; if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; if let away { NotificationCenter.default.removeObserver(away) }; away = nil; if recording != nil { recording = nil; hear() } }
 
     // MARK: in other apps
 
@@ -170,7 +172,7 @@ extension Player {
         case .frame: frame(1); case .unframe: frame(-1)
         case .subtitles: if hasSubtitles { subtitles.toggle() }
         case .small: shrink(); case .show: called += 1
-        case .next, .previous, .full: return false
+        case .next, .previous, .chapter, .unchapter, .full: return false
         }
         return true
     }

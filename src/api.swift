@@ -841,7 +841,7 @@ actor YouTube {
         guard j["status"].string == "STATUS_SUCCEEDED" else { throw Fault.refused(why) }
         return j
     }
-    func later(_ id: String, _ on: Bool, who: Person) async throws { _ = try await put(id, on, in: "WL", who: who, "YouTube did not change Watch Later.") }
+    @discardableResult func later(_ id: String, _ on: Bool, who: Person) async throws -> String? { try await put(id, on, in: "WL", who: who, "YouTube did not change Watch Later.") }
     /// Into a playlist or out of it. What YouTube calls the row there comes back.
     @discardableResult func put(_ id: String, _ on: Bool, in list: String, who: Person, _ why: String = "YouTube did not change the playlist.") async throws -> String? {
         try await edit(list, [on ? ["action": "ACTION_ADD_VIDEO", "addedVideoId": id] : ["action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId": id]], who: who, why).first("playlistEditVideoAddedResultData")["setVideoId"].string

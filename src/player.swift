@@ -36,9 +36,9 @@ import Observation
     }
     private(set) var fault: String?
     private(set) var rate: Float = 1
-    /// The speed chosen in this tab: the next video opened in it goes on so (his word 2026-12-28), a new tab begins at the usual one. 3× chosen in a downloaded film is
+    /// The speed chosen in this tab: the next video opened in it goes on so, a new tab begins at the usual one. 3× chosen in a downloaded film is
     /// kept through a stream, which goes to 2×.
-    private var chosen: Float?
+    private(set) var chosen: Float?
     var pace: Float { chosen ?? Choice.speed }
     /// The keys ask for the controls to be seen: counted, so that each time is heard.
     var called = 0
@@ -90,7 +90,8 @@ import Observation
     @ObservationIgnored private var making: (id: String, task: Task<Ready, Error>)?
     func prepare(_ v: Video) {
         guard v.id != video?.id, ready?.id != v.id, making?.id != v.id, Shelf.shared.file(v.id) == nil else { return }
-        making?.task.cancel(); ready = nil
+        // One that a click is already waiting for is not to be broken off by the pointer going on to another row.
+        if let m = making, m.id != video?.id { m.task.cancel() }; ready = nil
         let t = Task { if await YouTube.shared.isShut { throw Fault.shut }; return try await make(v.id, fresh: false, ahead: true) }
         making = (v.id, t)
         Task { let r = try? await t.value; if making?.id == v.id { ready = r; making = nil } }
@@ -217,7 +218,8 @@ import Observation
         site?.close(); site = nil; surface.hold(nil); advert = false; surface.opened = false
         if let ticker { av?.removeTimeObserver(ticker) }; ticker = nil
         watchers = []; ends.forEach(NotificationCenter.default.removeObserver); ends = []
-        av?.pause(); if !standing { av?.replaceCurrentItem(with: nil) } else if small, let item { item.forwardPlaybackEndTime = item.currentTime() }       // its Play finds nothing more to play; av = nil; item = nil
+        av?.pause(); if !standing { av?.replaceCurrentItem(with: nil) } else if small, let item { item.forwardPlaybackEndTime = item.currentTime() }       // its Play finds nothing more to play
+        av = nil; item = nil
         seeking = false; target = nil
     }
     /// Leaving the video for a list: it stops.
@@ -270,6 +272,8 @@ import Observation
     var loops = false
     /// What comes after the end, if anything does.
     @ObservationIgnored var after: (() -> Void)?
+    /// To the neighbour in its list, for the keyboard's own keys and the headphones.
+    @ObservationIgnored var beside: ((Int) -> Void)?
     private func finished() { if loops, wants { ended = true; play(); return }; let on = wants; ended = true; undoes = nil; wants = false; playing = false; keep(); tell(); if on { after?() } }
     /// The address may have died of age, or the line dropped: three more tries from the same place, then it is said.
     private func broke(_ e: Error?) {
@@ -448,7 +452,7 @@ import Observation
             do {
                 let l = try await YouTube.shared.cues(c); guard !Task.isCancelled, video?.id == id else { return }
                 if let to = foreign(c.lang) { await translate(l, c.lang, to, id) } else { cues = l; line() }
-            } catch { if !Task.isCancelled, video?.id == id { subtitles = false } }
+            } catch { if !Task.isCancelled, video?.id == id { Word.shared.say((error as? Fault)?.localizedDescription ?? "No connection.") } }
         }
     }
     /// The words there are, are in another language than the preferred ones: which one they are to be put into.
@@ -495,6 +499,8 @@ import Observation
         c.togglePlayPauseCommand.addTarget { _ in MainActor.assumeIsolated { front?.toggle() }; return .success }
         c.playCommand.addTarget { _ in MainActor.assumeIsolated { front?.play() }; return .success }
         c.pauseCommand.addTarget { _ in MainActor.assumeIsolated { front?.pause() }; return .success }
+        c.nextTrackCommand.addTarget { _ in MainActor.assumeIsolated { front?.beside?(1) }; return .success }
+        c.previousTrackCommand.addTarget { _ in MainActor.assumeIsolated { front?.beside?(-1) }; return .success }
         c.changePlaybackPositionCommand.addTarget { e in let t = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0; MainActor.assumeIsolated { front?.seek(t) }; return .success }
     }
     private func tell() {

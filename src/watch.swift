@@ -162,7 +162,7 @@ struct Controls: View {
 struct SubtitleMenu: View {
     var player: Player
     var body: some View {
-        let said = player.reel?.caption, others = player.reel?.captions.filter { c in c != said && !Choice.languages.contains(Tongue.base(c.lang)) && !Choice.languages.contains(c.lang) } ?? []
+        let said = player.reel?.caption, others = player.reel?.captions.filter { c in c != said && !Choice.languages.contains { Tongue.base($0) == Tongue.base(c.lang) } } ?? []
         Toggle("Off", isOn: Binding(get: { !player.subtitles }, set: { _ in player.subtitles = false }))
         // A preferred language that this video lacks: what is seen then is the original.
         Toggle(said.map { "Original (\($0.name.replacing(" (auto-generated)", with: "")))" } ?? "Original", isOn: Binding(get: { player.subtitles && player.worded == nil && player.wording.map { (player.has($0) || player.able.contains($0)) && Tongue.base($0) != player.spoken } != true }, set: { _ in player.read(in: nil, nil) }))
@@ -221,7 +221,7 @@ struct VideoBox: View {
                 // Until Play is pressed the cover stands over it, as on YouTube, while the video is made ready behind it. (YouTube's page draws only what is not hidden, so it is covered, not hidden.)
                 if player.fresh || player.height == 0, player.fault == nil, !player.advert { let wide = min(g.size.width, g.size.height * 16 / 9); ZStack { Color.black; if w.video.tall == true { Picture(short: w.video.id).frame(width: g.size.height * 9 / 16, height: g.size.height).clipped() } else { Picture(cover: w.video.id).frame(width: wide, height: wide * 9 / 16).clipped() } }.transition(.opacity) }
                 if player.waiting, player.wants || !player.fresh, player.fault == nil { ProgressView().controlSize(.large).environment(\.colorScheme, .dark) }
-                if let f = player.fault { VStack(spacing: 14) { Text(f).font(.system(size: z(15), weight: .medium)).multilineTextAlignment(.center).foregroundStyle(.white); Button("Try Again") { player.again(); w.again() }.controlSize(.large) }.padding(40).environment(\.colorScheme, .dark) }
+                if let f = player.fault { VStack(spacing: 14) { Text(f).font(.system(size: z(15), weight: .medium)).multilineTextAlignment(.center).foregroundStyle(.white); HStack { Button("Try Again") { player.again(); w.again() }; if Store.shared.people.isEmpty { Button("Sign In with Google") { lib.signIn(nil) } } }.controlSize(.large) }.padding(40).environment(\.colorScheme, .dark) }
             }
             .contentShape(Rectangle()).contextMenu { VideoMenu(video: w.video, film: true) }
             .gesture(TapGesture(count: 2).onEnded { lib.whole.toggle() })
