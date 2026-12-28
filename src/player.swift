@@ -10,7 +10,9 @@ import Observation
 @MainActor @Observable final class Place { var seconds = 0.0; var length = 0.0; var from = 0.0; var loaded = 0.0; var line = "" }
 
 @MainActor @Observable final class Player {
-    static let speeds: [Float] = [1, 1.25, 1.5, 2, 3]       // Ctrl+1…5
+    /// To choose from beside those that have a key.
+    private static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+    var speeds: [Float] { Set(Self.speeds + Keys.shared.speeds + [rate]).filter { $0 <= fastest }.sorted() }
     private(set) var video: Video?
     private(set) var reel: Reel?
     private(set) var playing = false
@@ -34,6 +36,12 @@ import Observation
     }
     private(set) var fault: String?
     private(set) var rate: Float = 1
+    /// The speed chosen in this tab: the next video opened in it goes on so (his word 2026-12-28), a new tab begins at the usual one. 3× chosen in a downloaded film is
+    /// kept through a stream, which goes to 2×.
+    private var chosen: Float?
+    var pace: Float { chosen ?? Choice.speed }
+    /// The keys ask for the controls to be seen: counted, so that each time is heard.
+    var called = 0
     private(set) var volume: Float = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1
     var muted = false { didSet { level() } }
     var subtitles = UserDefaults.standard.bool(forKey: "subtitles") { didSet { UserDefaults.standard.set(subtitles, forKey: "subtitles"); words() } }
@@ -107,11 +115,11 @@ import Observation
     // MARK: open and close
 
     /// A video opened, in whatever way, is made ready with its first picture and waits to be played (nothing plays by itself).
-    /// `rate`, `track`: as they were when this tab was left; otherwise the usual speed and the recorded sound.
-    func open(_ v: Video, at: Double? = nil, rate r: Float = 1, track t: String? = nil) {
+    /// `rate`, `track`: as they were when this tab was closed; otherwise the speed of the tab and the recorded sound.
+    func open(_ v: Video, at: Double? = nil, rate r: Float? = nil, track t: String? = nil) {
         if video?.id == v.id, fault == nil { if let at { seek(at) }; return }
         leave(on: true)
-        video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; track = t; picked = t != nil; rate = Shelf.shared.file(v.id) == nil || t != nil ? min(2, r) : r
+        video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
         start(at: at ?? (remembers() ? Places.shared[v.id] : 0), fresh: false, play: false); mark(from: at)
     }
     private func start(at: Double, fresh: Bool, play go: Bool) {
@@ -172,7 +180,7 @@ import Observation
                 c.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: i, queue: .main) { [weak self] n in let e = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError; MainActor.assumeIsolated { self?.broke(e) } }]
         ticker = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 5), queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         if at > 1 { i.seek(to: CMTime(seconds: at, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil); place.seconds = at }
-        p.defaultRate = rate; if wants { p.playImmediately(atRate: rate) }
+        settle(); p.defaultRate = rate; if wants { p.playImmediately(atRate: rate) }
         tell()
     }
     private func page(_ id: String, at: Double) async throws {
@@ -183,7 +191,7 @@ import Observation
             guard !Task.isCancelled, video?.id == id else { throw CancellationError() }
             drop(); reel = r; track = wanted(r); name(r)
             unshrink(); surface.show(nil)          // the page has no small window
-            let s = Site(id, jar: jar, at: r.live ? 0 : place.seconds, play: wants, rate: rate, volume: muted ? 0 : volume, track: track ?? r.tracks.first(where: \.original)?.id, live: r.live, most: Choice.height)
+            settle(); let s = Site(id, jar: jar, at: r.live ? 0 : place.seconds, play: wants, rate: rate, volume: muted ? 0 : volume, track: track ?? r.tracks.first(where: \.original)?.id, live: r.live, most: Choice.height)
             s.told = { [weak self] in self?.hear($0) }; s.key = { [weak self] in self?.toggle() }
             s.failed = { [weak self, weak s] e in if let self, let s, site === s { broke(e) } }
             site = s; surface.hold(s.web); words(); return
@@ -218,7 +226,7 @@ import Observation
         work?.cancel(); cueWork?.cancel(); marking?.cancel(); if !on { unshrink() }; keep()
         // Without a picture under it the system shuts its small window at once.
         let held = on && small; drop(standing: held)
-        video = nil; reel = nil; local = nil; cues = []; fault = nil; playing = false; waiting = false; wants = false; ended = false; height = 0; took = 0; rate = 1; track = nil; louds = [:]; worded = nil; picked = false; inFile = []; savedWords = []; heights = []; gaps = []; gap = nil; offers = false; undoes = nil; partial = false; lacking = nil; turning = false
+        video = nil; reel = nil; local = nil; cues = []; fault = nil; playing = false; waiting = false; wants = false; ended = false; height = 0; took = 0; track = nil; louds = [:]; worded = nil; picked = false; inFile = []; savedWords = []; heights = []; gaps = []; gap = nil; offers = false; undoes = nil; partial = false; lacking = nil; turning = false
         place.seconds = 0; place.length = 0; place.from = 0; place.loaded = 0; place.line = ""
         if !held { surface.show(nil) }; tell()
     }
@@ -380,18 +388,21 @@ import Observation
     func frame(_ n: Int) { guard let item, !live else { return }; if wants { pause() }; begun(); item.step(byCount: n); place.seconds = item.currentTime().seconds }
     /// A tenth of the video by its number.
     func tenth(_ n: Int) { if !live, place.length > 0 { seek(place.length * Double(n) / 10) } }
-    func faster(_ d: Int) { let all = Self.speeds.filter { $0 <= fastest }; if let i = all.firstIndex(of: rate), all.indices.contains(i + d) { speed(all[i + d]) } }
+    func faster(_ d: Float) { speed(min(fastest, max(Self.slowest, ((rate + d) * 100).rounded() / 100))) }
+    static let slowest: Float = 0.25
     /// Over 2× AVPlayer with a picture begins a stream anew some fifteen times a second, H.264 and VP9 alike, and YouTube shuts it out (measured 2026-12-26);
     /// from a file it plays as it should.
     var fastest: Float { local == nil ? 2 : 3 }
     func speed(_ r: Float) {
         if r > fastest { Word.shared.say("\(Self.name(r)) plays only from a download."); return }
-        rate = r; site?.rate(r); av?.defaultRate = r; if wants, !ended { av?.rate = r }; tell()
+        chosen = r; rate = r; site?.rate(r); av?.defaultRate = r; if wants, !ended { av?.rate = r }; tell()
     }
-    /// Ctrl+1 is the usual speed; the others turn on and, pressed again, back.
-    func speed(key n: Int) { let r = Self.speeds[n]; speed(rate == r ? 1 : r) }
-    static func name(_ r: Float) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US"))) + "×" }
-    func louder(_ d: Float) { loud(((volume + d) * 20).rounded() / 20) }
+    /// By its key a speed turns on and, pressed again, back to the usual one.
+    func turn(_ r: Float) { speed(rate == r ? Choice.speed : r) }
+    /// The speed of the tab, as far as this video goes. A stream that is on begins at 1×: it has nothing ahead to hurry to.
+    private func settle() { if !live { rate = min(fastest, pace) } else if fresh { rate = 1 } }
+    nonisolated static func name(_ r: Float) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US"))) + "×" }
+    func louder(_ d: Float) { loud(((volume + d) * 100).rounded() / 100) }
     func loud(_ v: Float) { volume = min(1, max(0, v)); UserDefaults.standard.set(volume, forKey: "volume"); muted = false }
     private func level() { site?.volume(muted ? 0 : volume); av?.isMuted = muted; av?.volume = volume * (track.flatMap { louds[$0] }.map(YouTube.gain) ?? reel?.gain ?? 1) }
     /// The sound of a downloaded file in the language of this one (empty: the recorded sound); nil: the file has none such.

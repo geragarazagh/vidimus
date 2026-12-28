@@ -129,13 +129,13 @@ struct Controls: View {
     var body: some View {
         @Bindable var player = lib.player
         HStack(spacing: c(12)) {
-            if lib.queue != nil { step("Previous (⇧P)", "backward.end.fill", -1) }
-            button(player.playing && !player.ended ? "Pause (Space)" : "Play (Space)", player.ended ? "arrow.counterclockwise" : player.playing ? "pause.fill" : "play.fill", 19) { player.toggle() }
-            if lib.queue != nil { step("Next (⇧N)", "forward.end.fill", 1) }
+            if lib.queue != nil { step("Previous" + Keys.shared.hint(.previous), "backward.end.fill", -1) }
+            button((player.playing && !player.ended ? "Pause" : "Play") + Keys.shared.hint(.play), player.ended ? "arrow.counterclockwise" : player.playing ? "pause.fill" : "play.fill", 19) { player.toggle() }
+            if lib.queue != nil { step("Next" + Keys.shared.hint(.next), "forward.end.fill", 1) }
             if player.live { Button { player.seek(player.place.length) } label: { HStack(spacing: 5) { LiveDot(); Text("Live").font(.system(size: c(12), weight: .semibold)) }.frame(height: c(36)).contentShape(Rectangle()) }.buttonStyle(.plain).hand().help("Go to Live") } else { Clock() }
             Timeline(chapters: w.chapters, heat: w.page?.heat ?? [], held: $held)
             if !player.live { Clock(whole: true) }
-            Menu { ForEach(Array(Player.speeds.filter { $0 <= player.fastest }.enumerated()), id: \.offset) { n, r in Toggle(Player.name(r) + "   ⌃\(n + 1)", isOn: Binding(get: { player.rate == r }, set: { _ in player.speed(r) })) } } label: { Text(Player.name(player.rate)).font(.system(size: c(13), weight: .semibold).monospacedDigit()) }
+            Menu { ForEach(player.speeds, id: \.self) { r in Toggle(Player.name(r), isOn: Binding(get: { player.rate == r }, set: { _ in player.speed(r) })) } } label: { Text(Player.name(player.rate)).font(.system(size: c(13), weight: .semibold).monospacedDigit()) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Speed")
             if !player.tracks.isEmpty {
                 Menu { ForEach(player.tracks) { t in Toggle(t.name, isOn: Binding(get: { player.track == t.id || (player.track == nil && t.original) }, set: { _ in player.hear(t) })) } } label: { Image(systemName: "person.wave.2.fill").font(.system(size: c(14), weight: .medium)).opacity(player.track == nil ? 0.55 : 1).frame(width: c(28), height: c(36)).contentShape(Rectangle()) }
@@ -144,16 +144,16 @@ struct Controls: View {
             // A press turns them on and off; held, or by the right button, it opens the languages.
             if player.hasSubtitles {
                 Menu { SubtitleMenu(player: player) } label: { Image(systemName: player.subtitles ? "captions.bubble.fill" : "captions.bubble").font(.system(size: c(15), weight: .medium)).opacity(player.subtitles ? 1 : 0.55).frame(width: c(28), height: c(36)).contentShape(Rectangle()) } primaryAction: { player.subtitles.toggle() }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Subtitles (C)").accessibilityLabel("Subtitles")
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Subtitles" + Keys.shared.hint(.subtitles)).accessibilityLabel("Subtitles")
             }
             if !w.chapters.isEmpty { button("Chapters", "list.bullet", dim: !w.marking) { withAnimation(Motion.move) { w.marking.toggle() } } }
-            Loudness(value: player.volume, muted: player.muted, size: bar, keys: " (M)", ink: AnyShapeStyle(.white), mute: { player.muted.toggle() }, loud: { player.loud($0) }, held: $held)
+            Loudness(value: player.volume, muted: player.muted, size: bar, keys: Keys.shared.hint(.mute), ink: AnyShapeStyle(.white), mute: { player.muted.toggle() }, loud: { player.loud($0) }, held: $held)
             if lib.whole {
                 let v = w.video, on = lib.liked(v.id)
                 button(on ? "Remove Like" : "Like", on ? "hand.thumbsup.fill" : "hand.thumbsup", dim: !on, soft: true) { lib.like(v) }
                 button("Comments", lib.side && !w.marking ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right", 14, dim: !lib.side || w.marking) { withAnimation(Motion.move) { if w.marking { w.marking = false; lib.side = true } else { lib.side.toggle() } } }
             }
-            button("Full Screen (F)", lib.whole ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 14) { lib.whole.toggle() }
+            button("Full Screen" + Keys.shared.hint(.full), lib.whole ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 14) { lib.whole.toggle() }
         }
         .foregroundStyle(.white).padding(.horizontal, 16).frame(height: c(46)).glassEffect(.regular, in: Capsule()).environment(\.colorScheme, .dark)
     }
@@ -250,6 +250,7 @@ struct VideoBox: View {
             .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in menu = false; awake = true; stir += 1 }
             .onChange(of: shown) { if !shown { onBar = false } }
             // The controls go away three seconds after the pointer has stopped, and on the whole screen the pointer with them.
+            .onChange(of: player.called) { awake = true; stir += 1 }
             .task(id: stir) { try? await Task.sleep(for: .seconds(Motion.controls)); if !Task.isCancelled { awake = false; if lib.whole, player.playing, !held, !menu { NSCursor.setHiddenUntilMouseMoves(true) } } }
         }
     }

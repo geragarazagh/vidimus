@@ -50,34 +50,28 @@ struct Root: View {
                   window.contentLayoutRect.contains(e.locationInWindow), !(window.contentView?.hitTest(e.locationInWindow) is NSScroller) else { return e }
             lib.picked = []; return e
         }
-        control = Control(); lib.begin(); Shelf.shared.go()
+        control = Control(); Keys.shared.hear(); lib.begin(); Shelf.shared.go()
     }
-    /// YouTube's keys while a video is open.
+    /// The keys while a video is open: those of the settings, and YouTube's digits.
     override func key(_ code: UInt16, _ m: NSEvent.ModifierFlags, again: Bool) -> Bool {
         guard player.video != nil else { return false }
-        if m == .control, let n = [18, 19, 20, 21, 23].firstIndex(of: Int(code)) ?? [83, 84, 85, 86, 87].firstIndex(of: Int(code)) { player.speed(key: n); return true }
-        if m == .shift, lib.queue != nil { if code == 45 { lib.step(video: 1); return true }; if code == 35 { lib.step(video: -1); return true } }        // N and P
-        if m == .shift, code == 43 || code == 47 { player.faster(code == 47 ? 1 : -1); return true }          // < and >
-        guard m.isEmpty else { return false }
-        if let n = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25].firstIndex(of: Int(code)) ?? [82, 83, 84, 85, 86, 87, 88, 89, 91, 92].firstIndex(of: Int(code)) { player.tenth(n); return true }
+        let bare = m.isEmpty, c = Int(code)
         // In the Shorts the arrows go from one to the next, as on the site.
-        if lib.reeling, code == 125 || code == 126 { if !again { lib.step(video: code == 125 ? 1 : -1) }; return true }
-        switch code {
-        case 43: player.frame(-1)           // , and .
-        case 47: player.frame(1)
-        case 123: player.skip(-5)
-        case 124: player.skip(5)
-        case 38: player.skip(-10)           // J
-        case 37: player.skip(10)            // L
-        case 40: if !again { player.toggle() }        // K
-        case 126: player.louder(0.05)
-        case 125: player.louder(-0.05)
-        case 36, 76: if player.gap == nil { return false }; player.pass()      // Return: over the sponsor
-        case 46: player.muted.toggle()      // M
-        case 8: if player.hasSubtitles { player.subtitles.toggle() }        // C
-        default: return false
+        if bare, lib.reeling, c == 125 || c == 126 { if !again { lib.step(video: c == 125 ? 1 : -1) }; return true }
+        if let s = Keys.shared.at(c, m) {
+            if again, !s.act.repeats { return true }
+            switch s.act {
+            case .next: lib.step(video: 1)
+            case .previous: lib.step(video: -1)
+            case .full: lib.toggleWhole()
+            default: player.does(s)
+            }
+            return true
         }
-        return true
+        guard bare else { return false }
+        if c == 36 || c == 76 { if player.gap == nil { return false }; player.pass(); return true }      // Return: over the sponsor
+        if let n = Keycap.digits.firstIndex(of: Keycap.pad[c] ?? c) { player.tenth(n); return true }
+        return c == 49 || c == 3          // Space and F given to something else, or to nothing, are not the shell's either
     }
 
     func application(_: NSApplication, open urls: [URL]) { for u in urls { if !lib.arrive(u) { lib.notice = "Vidimus cannot open this link." } }; NSApp.activate() }
@@ -129,7 +123,7 @@ struct Root: View {
     private var meant: [Video] { lib.watching.map { [$0.video] } ?? lib.marked }
     override func allows(_ i: NSMenuItem) -> Bool? {
         switch i.action {
-        case #selector(playPause): i.title = player.playing && !player.ended ? "Pause" : "Play"; return !typing && player.video != nil
+        case #selector(playPause): i.keyEquivalent = Keys.shared.at(49, [])?.act == .play ? " " : ""; i.title = player.playing && !player.ended ? "Pause" : "Play"; return !typing && player.video != nil
         case #selector(next): return !typing && lib.neighbour(1) != nil      // in a field ⌘ and an arrow go along the text
         case #selector(previous): return !typing && lib.neighbour(-1) != nil
         case #selector(nextChapter): return !typing && lib.chapter(1) != nil
@@ -161,8 +155,8 @@ struct Root: View {
     @objc func loop() { player.loops.toggle() }
     @objc func onwards() { Choice.onwards.toggle() }
     @objc func shrink() { player.shrink() }
-    @objc func faster() { player.faster(1) }
-    @objc func slower() { player.faster(-1) }
+    @objc func faster() { player.faster(0.25) }
+    @objc func slower() { player.faster(-0.25) }
     @objc func playPause() { player.toggle() }
     @objc func next() { lib.step(video: 1) }
     @objc func previous() { lib.step(video: -1) }

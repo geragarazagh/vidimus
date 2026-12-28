@@ -30,6 +30,8 @@ enum Choice {
     static var height: Int { get { d.integer(forKey: "height") } set { d.set(newValue, forKey: "height") } }
     /// At the end of a video of a list the next one begins. Off at first: nothing plays by itself.
     static var onwards: Bool { get { d.bool(forKey: "onwards") } set { d.set(newValue, forKey: "onwards") } }
+    /// The speed a tab begins at, and a speed's key pressed again leads back to.
+    static var speed: Float { get { d.object(forKey: "speed") as? Float ?? 1 } set { d.set(newValue, forKey: "speed") } }
     /// The height a download is not to go over; 0: the best there is.
     static var quality: Int { get { d.integer(forKey: "quality") } set { d.set(newValue, forKey: "quality") } }
 }

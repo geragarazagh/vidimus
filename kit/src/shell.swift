@@ -105,9 +105,10 @@ import SwiftUI
         let deaf = lib.looking != nil || (veiled && lib.isWhole)
         if deaf, m.contains(.command) { return false }
         if lib.looking == nil {
+            // The app's own first: in Vidimus Space and F too can be given to something else.
+            if key(e.keyCode, m, again: e.isARepeat) { return true }
             if m.isEmpty, e.keyCode == 49 { if !e.isARepeat { lib.playOrPause() }; return true }
             if m.isEmpty, e.keyCode == 3, lib.isWhole || lib.canWhole { if !e.isARepeat { lib.toggleWhole() }; return true }        // F
-            if key(e.keyCode, m, again: e.isARepeat) { return true }
         }
         return deaf
     }

@@ -80,7 +80,7 @@ indirect enum Screen: Codable, Hashable { case blank, list(Person, YouTube.List)
     fileprivate var at: Double?                 // where the video about to be shown is to stand
     /// How its video was being watched, for a closed tab brought back.
     struct Kept { var speed: Float, track: String?, at: Double? }
-    var kept: Kept? { get { player.video == nil ? was : Kept(speed: player.rate, track: player.track, at: player.live || player.ended || player.place.seconds < 1 ? nil : player.place.seconds) } set { was = newValue } }
+    var kept: Kept? { get { player.video == nil ? was : Kept(speed: player.pace, track: player.track, at: player.live || player.ended || player.place.seconds < 1 ? nil : player.place.seconds) } set { was = newValue } }
     fileprivate var was: Kept?
 }
 
@@ -563,7 +563,7 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     func typed(_ s: Screen) -> String { if case .search(let q) = s { q } else { address(s) ?? "" } }
     private func watch(_ v: Video, in t: Leaf) {
         t.own.watching?.stop()
-        t.own.watching = Watching(v, who: acting, t.own.player); t.own.player.remembers = { [weak self] in self?.acting.map { Store.shared.has[$0]?.records == true } ?? false }; t.own.player.open(v, at: t.own.at ?? t.own.was?.at, rate: t.own.was?.speed ?? 1, track: t.own.was?.track); t.own.at = nil; t.own.was = nil; if case .watch(_, .part(_, .shorts)?) = t.screen { t.own.player.loops = true } else { t.own.player.loops = false }; settle(t)
+        t.own.watching = Watching(v, who: acting, t.own.player); t.own.player.remembers = { [weak self] in self?.acting.map { Store.shared.has[$0]?.records == true } ?? false }; t.own.player.open(v, at: t.own.at ?? t.own.was?.at, rate: t.own.was?.speed, track: t.own.was?.track); t.own.at = nil; t.own.was = nil; if case .watch(_, .part(_, .shorts)?) = t.screen { t.own.player.loops = true } else { t.own.player.loops = false }; settle(t)
         // What was skipped in the video before is no longer to be come back to.
         undo.removeAllActions(withTarget: t.own.player)
         t.own.player.passed = { [weak p = t.own.player] at in guard let p else { return }; let u = Store.shared.undo; u.registerUndo(withTarget: p) { p in MainActor.assumeIsolated { p.seek(at) } }; u.setActionName("Skip Sponsor") }

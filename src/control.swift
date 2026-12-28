@@ -11,7 +11,7 @@ import AppKit
       later | liked | home | shorts | history | subscriptions | playlists  [ACCOUNT]       a screen of one account (its id, name or handle; none: the acting one)
       list NAME | tab NAME | filter NAME      one of the acting account's playlists; a shelf of the channel shown; a search filter, the same again takes it off
       find WORDS                in the list or channel shown; no words: all of it again
-      search WORDS | channel LINK | downloads | settings | back | forward | refresh
+      search WORDS | channel LINK | downloads | settings [shortcuts] | back | forward | refresh
       rows                      the list on the screen: number, id, length, title, channel, info
       play NUMBER               a video of that list
       aside NUMBER | tabs | tab NUMBER | shut NUMBER      a video of that list in a tab behind; the tabs, one of them, closing one
@@ -19,7 +19,13 @@ import AppKit
       windows | window NUMBER | new-window | out NUMBER | merge      the windows (all the rest is about the front one), one of them, a new one, a tab into a window of its own, all into this one
       next | previous           the open video's neighbours in the list it was opened from
       tracks | track ID         its sounds, one of them (en.4)
-      toggle | seek SECONDS | speed N | full on|off | small       (small: into the system's little window and back)
+      toggle | seek SECONDS | full on|off | small       (small: into the system's little window and back)
+      speed N | faster [N] | slower [N]      0.25 to 2, a downloaded video to 3; the tab keeps it for its next videos
+      default-speed [N]         what a new tab begins at
+      volume N|+N|-N | mute on|off      in per cent
+      shortcuts [default]       the keys: action, amount, key; `default` brings back those it came with
+      shortcut KEYS ACTION [AMOUNT] [everywhere]      ctrl+alt+shift+cmd and a key: `shortcut ctrl+3 speed 1.5`, `shortcut alt+up louder 10`; everywhere: in other apps too;
+                                `shortcut KEYS off` takes it away. Actions: \(Shortcut.Act.allCases.map(\.rawValue).joined(separator: ", "))
       quality [HEIGHT|auto]     the heights of the open video; one not to go over, for every video
       subtitles [off|original|LANGUAGE]      what stands on the picture now; which to show (uk: written, or translated by the Mac)
       sponsors                  the sponsor it is in now, if any; `skip` goes over it, `undo` takes back the last change, whatever it was
@@ -67,6 +73,20 @@ import AppKit
         guard r == kCFMessagePortSuccess, let d = back?.takeRetainedValue() as Data? else { return nil }
         return String(decoding: d, as: UTF8.self)
     }
+    private static func shortcut(_ a: [String]) -> String {
+        let k = Keys.shared; guard a.count >= 2, let (code, m) = Keycap.read(a[0]) else { return "!shortcut KEYS ACTION [AMOUNT] [everywhere], KEYS as ctrl+3, shift+., alt+up, space" }
+        if a[1] == "off" { guard a.count == 2, let s = k.at(code, m) else { return "!\(a[0]) does nothing" }; k.remove(s.id); return "" }
+        guard let act = Shortcut.Act(rawValue: a[1]) else { return "!no action \(a[1]): \(Shortcut.Act.allCases.map(\.rawValue).joined(separator: ", "))" }
+        var more = Array(a.dropFirst(2)); let wide = more.last == "everywhere"; if wide { more.removeLast() }
+        var v = act.usual
+        if let x = more.first { guard more.count == 1, let n = Double(x), let l = act.limits, l.contains(n) else { return "!\(act.rawValue): \(act.limits.map { "from \($0.lowerBound) to \($0.upperBound)" } ?? "takes no amount")" }; v = n }
+        if let why = Keys.taken(code, m) { return "!" + why }
+        let s = Shortcut(act, v, code, m); if wide, !s.mayBeWide { return "!everywhere: with ctrl, alt or cmd, and not for \(Shortcut.Act.allCases.filter { !$0.far }.map(\.rawValue).joined(separator: ", "))" }
+        // The same key again is set anew where it stands.
+        let id = k.at(code, m).flatMap { $0.act == act ? $0.id : nil } ?? k.add(act, v); if let v { k.amount(id, v) }
+        guard k.give(id, code, m) else { return "!" + (k.refused ?? "") }; k.wide(id, wide)
+        return k.refused.map { "!" + $0 } ?? ""
+    }
     private static func answer(_ w: [String]) -> String {
         let p = lib.player, rest = w.dropFirst().joined(separator: " ")
         switch w.first {
@@ -84,7 +104,7 @@ import AppKit
         case "find": guard lib.place != nil else { return "!nothing to look through is shown" }; lib.here = true; lib.query = rest; lib.search()
         case "search": lib.query = rest; lib.search()
         case "downloads": lib.go(.downloads)
-        case "settings": Settings.show(); return "\(NSApp.windows.first { $0.title == "Settings" }?.windowNumber ?? 0)"
+        case "settings": Settings.show(keys: rest == "shortcuts"); return "\(Settings.number)"
         case "back": lib.goBack()
         case "forward": lib.goForward()
         case "refresh": lib.refresh(asked: true)
@@ -107,7 +127,13 @@ import AppKit
         case "track": guard let t = p.tracks.first(where: { $0.id == rest }) else { return "!track ID of tracks" }; p.hear(t)
         case "toggle": p.toggle()
         case "seek": guard let s = Double(rest), s.isFinite, p.video != nil else { return "!seek SECONDS, while a video is open" }; p.seek(s)
-        case "speed": guard let s = Float(rest), (0.25...4).contains(s) else { return "!speed 0.25 to 4" }; p.speed(s)
+        case "speed": guard p.video != nil else { return "!no video is open" }; guard let s = Float(rest), (Player.slowest...p.fastest).contains(s) else { return "!speed \(Player.slowest) to \(p.fastest)" }; p.speed(s)
+        case "faster", "slower": guard p.video != nil else { return "!no video is open" }; guard let s = rest.isEmpty ? 0.25 : Float(rest), (0.01...2).contains(s) else { return "!\(w[0]) 0.01 to 2" }; p.faster(w[0] == "faster" ? s : -s)
+        case "default-speed": if !rest.isEmpty { guard let s = Float(rest), (0.25...2).contains(s) else { return "!default-speed 0.25 to 2" }; Choice.speed = s }; return "\(Choice.speed)"
+        case "volume": guard let n = Float(rest), abs(n) <= 100 else { return "!volume N, +N or -N, per cent" }; if rest.hasPrefix("+") || rest.hasPrefix("-") { p.louder(n / 100) } else { p.loud(n / 100) }; return "\(Int((p.volume * 100).rounded()))"
+        case "mute" where ["on", "off"].contains(rest): p.muted = rest == "on"
+        case "shortcuts": if rest == "default" { Keys.shared.reset() } else if !rest.isEmpty { return "!shortcuts, or shortcuts default" }; return Keys.shared.all.map { s in "\(s.act.rawValue)\t\(s.value.map(s.act.told) ?? "")\t\(s.keys ?? "none")\(s.wide == true ? "\teverywhere" : "")" }.joined(separator: "\n")
+        case "shortcut": return shortcut(Array(w.dropFirst()))
         case "full" where ["on", "off"].contains(rest): guard lib.watching != nil else { return "!no video is open" }; lib.whole = rest == "on"
         case "small": guard p.shrinks else { return "!no picture that could go there" }; p.shrink()
         case "quality": if rest.isEmpty { return "chosen \(p.most == 0 ? "auto" : "\(p.most)")\nhas \(p.heights.map(String.init).joined(separator: " "))\nplays \(p.height)" }; guard let h = rest == "auto" ? 0 : Int(rest) else { return "!quality HEIGHT or auto" }; p.limit(h)
@@ -138,7 +164,7 @@ import AppKit
         }
         let screen = switch lib.screen { case .blank: "blank"; case .list(let p, .other(let i)): "list \(i) \(p.id)"; case .list(let p, let l): "\(l == .later ? "later" : "liked") \(p.id)"; case .part(let p, let x): "\(x.rawValue) \(p.id)"; case .playlist(let i): "playlist \(i)"; case .search(let q): "search \(q)"; case .channel(let c): "channel \(c)"; case .downloads: "downloads"; case .watch(let v, _): "watch \(v.id)" }
         let o: [String: Any] = ["screen": screen, "shown": lib.listed.count, "loading": lib.shown?.loading ?? false, "listFault": lib.shown?.fault?.mark ?? "", "signedIn": lib.signed.map(\.id).sorted(), "active": lib.active?.id ?? "",
-                                "video": p.video?.id ?? "", "title": lib.watching?.video.title ?? "", "playing": p.playing, "waiting": p.waiting, "ended": p.ended, "position": (p.place.seconds * 100).rounded() / 100, "length": p.place.length, "height": p.height, "speed": p.rate, "live": p.live, "track": p.track ?? "", "next": lib.neighbour(1)?.id ?? "", "previous": lib.neighbour(-1)?.id ?? "",
+                                "video": p.video?.id ?? "", "title": lib.watching?.video.title ?? "", "playing": p.playing, "waiting": p.waiting, "ended": p.ended, "position": (p.place.seconds * 100).rounded() / 100, "length": p.place.length, "height": p.height, "speed": p.rate, "volume": Int((p.volume * 100).rounded()), "muted": p.muted, "live": p.live, "track": p.track ?? "", "next": lib.neighbour(1)?.id ?? "", "previous": lib.neighbour(-1)?.id ?? "",
                                 "took": (p.took * 100).rounded() / 100, "fault": p.fault ?? "", "site": p.bySite, "comments": lib.watching?.comments.count ?? 0, "chat": lib.watching?.chat.count ?? 0, "full": lib.whole, "notice": lib.notice ?? "", "signedOut": lib.dead?.id ?? "", "recommended": lib.watching?.offered.count ?? 0, "liked": lib.watching?.liked as Any? ?? NSNull(), "disliked": lib.watching?.disliked as Any? ?? NSNull(), "follows": lib.watching?.page?.follow?.on ?? lib.shown?.follow?.on as Any? ?? NSNull()]
         return String(decoding: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
     }
