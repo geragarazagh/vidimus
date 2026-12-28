@@ -165,7 +165,7 @@ struct Root: View {
     @objc func nextChapter() { lib.step(chapter: 1) }
     @objc func previousChapter() { lib.step(chapter: -1) }
     @objc func subtitles() { player.subtitles.toggle() }
-    @objc func mute() { player.muted.toggle() }
+    @objc func mute() { player.hush() }
     @objc func whole() { lib.whole = true }
     @objc func save() { lib.markdown(meant) }
     @objc func download() { let l = meant.filter { !$0.live }; if !l.isEmpty { DownloadWindow.show(Ordering(l), lib) } }

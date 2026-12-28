@@ -93,16 +93,19 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     /// The line dropped: in half a minute it goes on by itself, so the ring stays.
     private func rest() { guard resting == nil else { return }; resting = Task { try? await Task.sleep(for: .seconds(30)); resting = nil; go() } }
     /// The new copy was made while the old one lay there, so it is called «… 2»: the old one gone, it takes its name.
-    private static func named(_ new: String, as old: String, _ s: Shelf) -> String {
+    private static func named(_ new: String, as old: String) -> String {
         func at(_ f: String) -> URL { f.hasPrefix("/") ? URL(filePath: f) : usual.appending(path: f) }
         let n = at(new), o = at(old), base = o.deletingPathExtension().lastPathComponent
-        guard n.deletingLastPathComponent() == o.deletingLastPathComponent(), n.pathExtension == o.pathExtension, n.lastPathComponent.hasPrefix(base + " "), !FileManager.default.fileExists(atPath: o.path), (try? FileManager.default.moveItem(at: n, to: o)) != nil else { return new }
+        guard n.deletingLastPathComponent() == o.deletingLastPathComponent(), n.pathExtension == o.pathExtension, n.lastPathComponent.hasPrefix(base + " "), Int(n.deletingPathExtension().lastPathComponent.dropFirst(base.count + 1)) != nil, !FileManager.default.fileExists(atPath: o.path), (try? FileManager.default.moveItem(at: n, to: o)) != nil else { return new }
         return old
     }
     /// What a quit in the middle of a download left behind.
     static func sweep() {
         let t = FileManager.default.temporaryDirectory
-        for f in (try? FileManager.default.contentsOfDirectory(atPath: t.path)) ?? [] where f.hasPrefix("vidimus-") { try? FileManager.default.removeItem(at: t.appending(path: f)) }
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: t.path)) ?? [] where f.hasPrefix("vidimus-") {
+            // A day old: a second copy of the app may be at work on a fresh one.
+            let u = t.appending(path: f); if let d = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date, d < .now - 86400 { try? FileManager.default.removeItem(at: u) }
+        }
     }
     /// Into the Trash, and Undo brings it back.
     func remove(_ id: String, _ undo: UndoManager) {
@@ -142,7 +145,7 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
                 try Task.checkCancellation()
                 for var s in made.reversed() {
                     // The one before it goes into the Trash, not away for good.
-                    if let old = saved.first(where: { $0.id == s.id }) { if url(old) != url(s) { try? FileManager.default.trashItem(at: url(old), resultingItemURL: nil); s.file = Self.named(s.file, as: old.file, self) }; saved.removeAll { $0.id == s.id } }
+                    if let old = saved.first(where: { $0.id == s.id }) { if url(old) != url(s) { try? FileManager.default.trashItem(at: url(old), resultingItemURL: nil); s.file = Self.named(s.file, as: old.file) }; saved.removeAll { $0.id == s.id } }
                     saved.insert(s, at: 0)
                 }
                 write(); drop(k)

@@ -115,20 +115,20 @@ extension Shortcut.Act {
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var away: NSObjectProtocol?
     /// The next key pressed is this one's. Esc leaves all as it was, Delete takes its key away, a press of the mouse or another window ends it.
-    /// `new`: its row was made for this; left without a key, it goes.
+    /// `new`: its row was made for this, and goes with Esc.
     func record(_ id: UUID, new: Bool = false) {
         stop(); recording = id; young = new; refused = nil; hear()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] e in
             guard let self else { return e }
             if e.type != .keyDown { stop(); return e }
             let m = e.modifierFlags.intersection([.command, .option, .control, .shift]), c = Int(e.keyCode)
-            if m.isEmpty, c == kVK_Escape { stop() } else if m.isEmpty, c == kVK_Delete || c == kVK_ForwardDelete { give(id, nil, []); stop() } else if give(id, c, m) { stop() }
+            if m.isEmpty, c == kVK_Escape { stop(undone: true) } else if m.isEmpty, c == kVK_Delete || c == kVK_ForwardDelete { give(id, nil, []); stop() } else if give(id, c, m) { stop() }
             return nil
         }
         away = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }
     }
     @ObservationIgnored private var young = false
-    func stop() { if young, let r = recording { young = false; if all.first(where: { $0.id == r })?.code == nil { all.removeAll { $0.id == r }; save() } }; if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; if let away { NotificationCenter.default.removeObserver(away) }; away = nil; if recording != nil { recording = nil; hear() } }
+    func stop(undone: Bool = false) { if undone, young, let r = recording { if all.first(where: { $0.id == r })?.code == nil { all.removeAll { $0.id == r }; save() } }; young = false; if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; if let away { NotificationCenter.default.removeObserver(away) }; away = nil; if recording != nil { recording = nil; hear() } }
 
     // MARK: in other apps
 
@@ -167,7 +167,7 @@ extension Player {
         let v = s.value ?? s.act.usual ?? 0
         switch s.act {
         case .speed: turn(Float(v)); case .faster: faster(Float(v)); case .slower: faster(-Float(v))
-        case .louder: louder(Float(v / 100)); case .quieter: louder(-Float(v / 100)); case .mute: muted.toggle()
+        case .louder: louder(Float(v / 100)); case .quieter: louder(-Float(v / 100)); case .mute: hush()
         case .play: toggle(); case .ahead: skip(v); case .back: skip(-v); case .end: seek(place.length)
         case .frame: frame(1); case .unframe: frame(-1)
         case .subtitles: if hasSubtitles { subtitles.toggle() }

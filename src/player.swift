@@ -35,6 +35,8 @@ import Observation
         return nil
     }
     private(set) var fault: String?
+    /// YouTube refused it to a guest: under a sign-in it may play.
+    private(set) var barred = false
     private(set) var rate: Float = 1
     /// The speed chosen in this tab: the next video opened in it goes on so, a new tab begins at the usual one. 3× chosen in a downloaded film is
     /// kept through a stream, which goes to 2×.
@@ -44,7 +46,9 @@ import Observation
     var called = 0
     private(set) var volume: Float = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1
     var muted = false { didSet { level() } }
-    var subtitles = UserDefaults.standard.bool(forKey: "subtitles") { didSet { UserDefaults.standard.set(subtitles, forKey: "subtitles"); words() } }
+    var subtitles = UserDefaults.standard.bool(forKey: "subtitles") { didSet { if subtitles { lapsed = false }; if !lapsed { UserDefaults.standard.set(subtitles, forKey: "subtitles") }; words() } }
+    /// They did not come for this video: off here, so that a press asks again, and on for the next one.
+    @ObservationIgnored private var lapsed = false
     /// The language they are read in, for every video from now on (nil: as it is spoken), or another of this video's own.
     private(set) var wording = UserDefaults.standard.string(forKey: "wording")
     private(set) var worded: Caption?
@@ -119,7 +123,7 @@ import Observation
     /// `rate`, `track`: as they were when this tab was closed; otherwise the speed of the tab and the recorded sound.
     func open(_ v: Video, at: Double? = nil, rate r: Float? = nil, track t: String? = nil) {
         if video?.id == v.id, fault == nil { if let at { seek(at) }; return }
-        leave(on: true)
+        leave(on: true); if lapsed { subtitles = true; lapsed = false }
         video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
         start(at: at ?? (remembers() ? Places.shared[v.id] : 0), fresh: false, play: false); mark(from: at)
     }
@@ -274,6 +278,7 @@ import Observation
     @ObservationIgnored var after: (() -> Void)?
     /// To the neighbour in its list, for the keyboard's own keys and the headphones.
     @ObservationIgnored var beside: ((Int) -> Void)?
+    @ObservationIgnored var nears: ((Int) -> Bool)?
     private func finished() { if loops, wants { ended = true; play(); return }; let on = wants; ended = true; undoes = nil; wants = false; playing = false; keep(); tell(); if on { after?() } }
     /// The address may have died of age, or the line dropped: three more tries from the same place, then it is said.
     private func broke(_ e: Error?) {
@@ -285,6 +290,7 @@ import Observation
             // What a guest is not given, YouTube's own page under a sign-in may still play.
             if video != nil, !off, !bySite, Person.all.contains(where: { Session.read($0) != nil }) { bySite = true; tries = 0; start(at: place.seconds, fresh: false, play: wants); return }
             if site != nil { drop() }; if small, av == nil { unshrink(); surface.show(nil) }
+            barred = switch e as? Fault { case .refused, .shut: true; default: false }
             fault = off ? "No connection." : (e as? Fault)?.localizedDescription ?? "The video stopped."; waiting = false; playing = false; tell(); return
         }
         tries += 1; let at = place.seconds, still = wants, pause = Double(tries)
@@ -406,6 +412,8 @@ import Observation
     /// The speed of the tab, as far as this video goes. A stream that is on begins at 1×: it has nothing ahead to hurry to.
     private func settle() { if !live { rate = min(fastest, pace) } else if fresh { rate = 1 } }
     nonisolated static func name(_ r: Float) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US"))) + "×" }
+    /// At nought it is as good as muted.
+    func hush() { if volume == 0 { loud(0.5) } else { muted.toggle() } }
     func louder(_ d: Float) { loud(((volume + d) * 100).rounded() / 100) }
     func loud(_ v: Float) { volume = min(1, max(0, v)); UserDefaults.standard.set(volume, forKey: "volume"); muted = false }
     private func level() { site?.volume(muted ? 0 : volume); av?.isMuted = muted; av?.volume = volume * (track.flatMap { louds[$0] }.map(YouTube.gain) ?? reel?.gain ?? 1) }
@@ -452,7 +460,7 @@ import Observation
             do {
                 let l = try await YouTube.shared.cues(c); guard !Task.isCancelled, video?.id == id else { return }
                 if let to = foreign(c.lang) { await translate(l, c.lang, to, id) } else { cues = l; line() }
-            } catch { if !Task.isCancelled, video?.id == id { Word.shared.say((error as? Fault)?.localizedDescription ?? "No connection.") } }
+            } catch { if !Task.isCancelled, video?.id == id { lapsed = true; subtitles = false; Word.shared.say((error as? Fault)?.localizedDescription ?? "No connection.") } }
         }
     }
     /// The words there are, are in another language than the preferred ones: which one they are to be put into.
@@ -505,7 +513,8 @@ import Observation
     }
     private func tell() {
         guard Self.front === self else { return }
-        let c = MPNowPlayingInfoCenter.default()
+        let c = MPNowPlayingInfoCenter.default(), keys = MPRemoteCommandCenter.shared()
+        keys.nextTrackCommand.isEnabled = nears?(1) == true; keys.previousTrackCommand.isEnabled = nears?(-1) == true
         guard let v = video else { c.nowPlayingInfo = nil; c.playbackState = .stopped; return }
         c.nowPlayingInfo = [MPMediaItemPropertyTitle: v.title, MPMediaItemPropertyArtist: v.channel, MPMediaItemPropertyPlaybackDuration: place.length, MPNowPlayingInfoPropertyElapsedPlaybackTime: place.seconds,
                             MPNowPlayingInfoPropertyPlaybackRate: playing && !ended ? Double(rate) : 0, MPNowPlayingInfoPropertyIsLiveStream: live]

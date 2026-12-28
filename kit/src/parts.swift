@@ -196,7 +196,7 @@ struct Loudness: View {
     var body: some View {
         let open = over || from != nil, v = muted ? 0 : value, n = (v == 0 ? "Sound On" : "Mute") + keys
         // Drawn down to nothing it is as good as muted, and the sign brings the sound back from there too.
-        Button { if !muted, value == 0 { loud(0.5) } else { mute() } } label: {
+        Button { if value == 0 { loud(0.5) } else { mute() } } label: {
             Image(systemName: v == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(v)).font(.system(size: c(14), weight: .medium)).turns(v == 0 ? "0" : "1").frame(width: c(28), height: c(36)).contentShape(Rectangle())
         }.buttonStyle(.plain).hand().foregroundStyle(dim).help(n).accessibilityLabel(n)
             .overlay(alignment: .bottom) {

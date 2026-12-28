@@ -55,14 +55,15 @@ struct Settings: View {
     }
 
     private static var window: NSWindow?
+    private static let general = NSHostingController(rootView: AnyView(Settings()))
     static var number: Int { window?.windowNumber ?? 0 }
     static func show(keys: Bool? = nil) {
-        // Made anew each time it is opened: a terminal may have changed something since.
-        if window?.isVisible != true { window = nil }
+        // Read anew each time it is opened: a terminal may have changed something since.
+        if window?.isVisible == false { general.rootView = AnyView(Settings().id(UUID())) }
         let w = window ?? {
             let c = NSTabViewController(); c.tabStyle = .toolbar
-            @MainActor func pane(_ name: String, _ sign: String, _ v: some View) { let h = NSHostingController(rootView: v); h.sizingOptions = .preferredContentSize; h.title = name; let i = NSTabViewItem(viewController: h); i.label = name; i.image = NSImage(systemSymbolName: sign, accessibilityDescription: nil); c.addTabViewItem(i) }
-            pane("General", "gearshape", Settings()); pane("Shortcuts", "keyboard", KeysPane())
+            @MainActor func pane(_ name: String, _ sign: String, _ h: NSHostingController<AnyView>) { h.sizingOptions = .preferredContentSize; h.title = name; let i = NSTabViewItem(viewController: h); i.label = name; i.image = NSImage(systemSymbolName: sign, accessibilityDescription: nil); c.addTabViewItem(i) }
+            pane("General", "gearshape", general); pane("Shortcuts", "keyboard", NSHostingController(rootView: AnyView(KeysPane())))
             let w = NSWindow(contentViewController: c); w.styleMask = [.titled, .closable]; w.toolbarStyle = .preference; w.isReleasedWhenClosed = false; w.center(); window = w; return w
         }()
         if let keys { (w.contentViewController as? NSTabViewController)?.selectedTabViewItemIndex = keys ? 1 : 0 }

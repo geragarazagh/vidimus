@@ -196,7 +196,7 @@ indirect enum Screen: Codable, Hashable { case blank, list(Person, YouTube.List)
         case .list(let p, let l): f.more { [weak self] n in do { return try await y.list(l, who: p, next: n) } catch let e as Fault { if case .signedOut = e { self?.lost(p) }; throw e } }
         case .part(let p, let part): f.more { [weak self] n in do { return try await part == .shorts ? y.shorts(who: p, next: n) : y.part(part, who: p, next: n) } catch let e as Fault { if case .signedOut = e { self?.lost(p) }; throw e } }
         case .playlist(let id): f.more { try await y.list(.other(id), who: nil, next: $0) }
-        case .search(let q): let p = who ?? signed.first; f.more { [weak self] n in do { return try await y.search(q, who: p, next: n) } catch Fault.signedOut(let p) { self?.lost(p); return try await y.search(q, who: nil, next: n) } }
+        case .search(let q): let p = who ?? Person.all.first { signed.contains($0) }; f.more { [weak self] n in do { return try await y.search(q, who: p, next: n) } catch Fault.signedOut(let p) { self?.lost(p); return try await y.search(q, who: nil, next: n) } }
         case .channel(let id): let t = f.tab; f.more { try await y.channel(id, t, who: who, next: $0) }
         default: break
         }
@@ -233,7 +233,9 @@ indirect enum Screen: Codable, Hashable { case blank, list(Person, YouTube.List)
                 // Its number is a new one now; by the old one YouTube would find nothing.
                 if let row { var n = f.notes[v.id] ?? Note(); n.set = row; f.notes[v.id] = n }
                 // Back into a playlist it goes to its own place, not to the end where YouTube puts it.
-                if on, l.last || l == .later, let row, let old, old > 0 || f.items.count > 1, let i = f.items.firstIndex(where: { $0.id == v.id }), i + 1 < f.items.count, i == 0 || f.notes[f.items[i - 1].id]?.set != nil { try await YouTube.shared.move(row, after: i == 0 ? nil : f.notes[f.items[i - 1].id]?.set, in: l.id, who: p) }
+                // (Watch Later takes what is added at its beginning, so there the first is in its place and the last is not.)
+                if !on { f.notes[v.id]?.set = nil }
+                if on, l.last || l == .later, let row, let old, old > 0 || (l.last && f.items.count > 1), let i = f.items.firstIndex(where: { $0.id == v.id }), l == .later ? i > 0 : i + 1 < f.items.count, i == 0 || f.notes[f.items[i - 1].id]?.set != nil { try await YouTube.shared.move(row, after: i == 0 ? nil : f.notes[f.items[i - 1].id]?.set, in: l.id, who: p) }
             } catch { put(!on); Library.front.failed(error) }
         }
     }
@@ -285,7 +287,7 @@ indirect enum Screen: Codable, Hashable { case blank, list(Person, YouTube.List)
     // MARK: channels followed, playlists, what is not wanted
 
     /// Its page is opened: the dot of something new goes.
-    func seen(_ id: String) { for p in has.keys { if let i = has[p]?.follows.firstIndex(where: { $0.id == id && $0.fresh }) { has[p]?.follows[i].fresh = false } } }
+    func seen(_ id: String) { for p in has.keys { note(p) { h in if let i = h.follows.firstIndex(where: { $0.id == id }) { h.follows[i].fresh = false } } } }
     func follows(_ id: String, _ p: Person?) -> Bool { p.flatMap { has[$0]?.follows.contains { $0.id == id } } ?? false }
     func follow(_ id: String, _ name: String, _ art: String?, _ on: Bool, key: String?, _ p: Person) {
         let was = has[p]?.follows ?? []
@@ -526,12 +528,15 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     /// From one Short to the next what plays goes on playing, and each begins again at its end, as on the site; anywhere else a video waits to be played.
     func step(video d: Int) { guard let v = neighbour(d) else { return }; let on = reeling && player.wants; watch(v); if on { player.play() } }
     /// At its end, if it is wanted so, the list goes on by itself, in a tab behind too.
-    private func onwards(_ t: Leaf, _ d: Int) {
-        guard case .watch(let v, let q?) = t.screen, case let all = videos(q) else { return }
+    private func next(_ t: Leaf, _ d: Int) -> Video? {
+        guard case .watch(let v, let q?) = t.screen, case let all = videos(q) else { return nil }
         // Taken out of the list meanwhile: the one that came into its place.
-        let i = all.firstIndex { $0.id == v.id }.map { $0 + d } ?? (d > 0 ? t.own.spot : t.own.spot - 1); guard all.indices.contains(i) else { return }; let n = all[i]
+        let i = all.firstIndex { $0.id == v.id }.map { $0 + d } ?? (d > 0 ? t.own.spot : t.own.spot - 1); return all.indices.contains(i) ? all[i] : nil
+    }
+    private func onwards(_ t: Leaf, _ d: Int, play: Bool) {
+        guard let n = next(t, d), case .watch(_, let q?) = t.screen else { return }
         if t === leaf { nav.put(.watch(n, from: q), afresh: true) } else { nav.put(.watch(n, from: q), behind: t); watch(n, in: t) }
-        t.own.player.play()
+        if play { t.own.player.play() }
     }
     private func settle(_ leaf: Leaf) {
         guard case .watch(let v, let q?) = leaf.screen else { return }
@@ -548,9 +553,11 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     func selected(_ t: Leaf, first: Bool) {
         whole = false; looking = nil; lastPick = nil; greet(t.screen)
         // The likes, Watch Later and comments of a tab are one account's, whoever's list was opened in another tab meanwhile.
-        if case .watch = t.screen, let w = t.own.watching?.who, w != active, signed.contains(w) { active = w; UserDefaults.standard.set(w.id, forKey: "active"); store.strange() }
+        // One chosen by hand since then is this tab's as well.
+        if handed.remove(t.id) != nil { if let w = t.own.watching, w.who != acting { w.change(acting) } }
+        else if case .watch = t.screen, let w = t.own.watching?.who, w != active, signed.contains(w) { active = w; UserDefaults.standard.set(w.id, forKey: "active"); store.strange() }
         guard first else { return }
-        if case .watch(let v, _) = t.screen { watch(v, in: t) } else if case .part(_, .shorts) = t.screen { reel(t.screen) } else { load(t.screen) }
+        if case .watch(let v, _) = t.screen { watch(v, in: t) } else if case .part(_, .shorts) = t.screen { reel(t.screen) } else { if case .channel(let id) = t.screen { Store.shared.seen(id) }; load(t.screen) }
     }
     func closed(_ t: Leaf) { undo.removeAllActions(withTarget: t.own.player); t.own.watching?.stop(); t.own.player.leave() }
     /// The search field has the words of the screen, and whose list is seen, by any way, theirs are the likes.
@@ -572,8 +579,9 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
         // What was skipped in the video before is no longer to be come back to.
         undo.removeAllActions(withTarget: t.own.player)
         t.own.player.passed = { [weak p = t.own.player] at in guard let p else { return }; let u = Store.shared.undo; u.registerUndo(withTarget: p) { p in MainActor.assumeIsolated { p.seek(at) } }; u.setActionName("Skip Sponsor") }
-        t.own.player.beside = { [weak t] d in if let t { Library.all.first { $0.leaves.contains { $0 === t } }?.onwards(t, d) } }
-        t.own.player.after = { [weak t] in if let t { if Choice.onwards { Library.all.first { $0.leaves.contains { $0 === t } }?.onwards(t, 1) } } }
+        t.own.player.beside = { [weak t] d in if let t { Library.all.first { $0.leaves.contains { $0 === t } }?.onwards(t, d, play: t.own.player.wants) } }
+        t.own.player.nears = { [weak t] d in t.flatMap { t in Library.all.first { $0.leaves.contains { $0 === t } }?.next(t, d) } != nil }
+        t.own.player.after = { [weak t] in if let t { if Choice.onwards { Library.all.first { $0.leaves.contains { $0 === t } }?.onwards(t, 1, play: true) } } }
         t.own.player.home = { [weak t] in if let t, let l = Library.all.first(where: { $0.leaves.contains { $0 === t } }) { l.select(t); Desk.shared.frame(l)?.window.makeKeyAndOrderFront(nil); NSApp.activate() } }
         // What YouTube's own page plays goes into the history of the account it plays under.
         t.own.player.under = { [weak self] in self?.lenders ?? [] }
@@ -608,6 +616,7 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
         lastPick = nil; looking = nil
         if case .watch(let v, _) = s { watch(v, in: leaf); return }
         whole = false; undo.removeAllActions(withTarget: player); player.leave(); watching?.stop(); watching = nil
+        if case .channel(let id) = s { Store.shared.seen(id) }
         greet(s); Shelf.shared.look(); if s == .blank { return }
         // The Shorts begin with the first at once; the list itself is never shown.
         if case .part(_, .shorts) = s { reel(s); return }
@@ -704,7 +713,6 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
         return Person.all.first { signed.contains($0) && store.has[$0]?.decks.contains { $0.id == id } == true }.map { .list($0, .other(id)) }
     }
     private func visit(channel id: String, _ last: String?) {
-        store.seen(id)
 
         let f = feed(.channel(id)), t: Tab? = last == "streams" ? .streams : last == "videos" ? .videos : nil
         if let t, f.tab != t { f.tab = t; f.items = []; f.next = nil; f.sorts = [:]; f.sort = "Latest"; f.read = .distantPast }
@@ -720,9 +728,10 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     // MARK: the accounts
 
     /// nil: another account than those here.
-    func signIn(_ p: Person?) { SignIn.show(p) { [weak self] p in guard let self else { return }; Jar.forget(p); dead = nil; store.signed(in: p); if active == nil || Person.all.count == 1 { hand(to: p); if screen == .blank { nav.go(.list(p, .later)) } }; if case .watch(let v, _) = screen, active == p { watching?.stop(); watching = Watching(v, who: p, player) } } }
+    func signIn(_ p: Person?) { SignIn.show(p) { [weak self] p in guard let self else { return }; Jar.forget(p); dead = nil; store.signed(in: p); if active == nil || Person.all.count == 1 { hand(to: p); if screen == .blank { nav.go(.list(p, .later)) } }; if case .watch(let v, _) = screen, active == p { watching?.stop(); watching = Watching(v, who: p, player); if player.fault != nil { player.again() } } } }
     /// The likes, Watch Later and comments are this one's from now on; the video goes on.
-    func hand(to p: Person) { active = p; UserDefaults.standard.set(p.id, forKey: "active"); if let w = watching { w.change(acting); if player.bySite { player.again() } }; store.strange(); if case .channel = screen { load(screen) } }
+    private var handed: Set<Leaf.ID> = []         // the tabs that have not heard of it yet
+    func hand(to p: Person) { active = p; handed = Set(leaves.filter { $0 !== leaf && $0.own.watching != nil }.map(\.id)); UserDefaults.standard.set(p.id, forKey: "active"); if let w = watching { w.change(acting); if player.bySite { player.again() } }; store.strange(); if case .channel = screen { load(screen) } }
     /// Who acts now; nobody signed in: the window is offered.
     private func hand() -> Person? { if let acting { return acting }; signIn(active); return nil }
     func failed(_ e: Error) {
@@ -1000,7 +1009,7 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
             defer { sending = false; Store.shared.changing -= 1 }
             do {
                 try await YouTube.shared.write(t, key, answer: to != nil, who: who)
-                withAnimation(Motion.move) { if draft.trimmingCharacters(in: .whitespacesAndNewlines) == t { draft = ""; Store.shared.drafts[video.id] = nil }; answering = nil }          // what was begun meanwhile stays
+                withAnimation(Motion.move) { if draft.trimmingCharacters(in: .whitespacesAndNewlines) == t { draft = ""; Store.shared.drafts[video.id] = nil; answering = nil } }          // what was begun meanwhile stays
                 let mine = Comment(id: UUID().uuidString, author: who.name, channelID: nil, art: Store.shared.card(who)?.face, text: t, when: "now", likes: "", replies: 0, more: nil, answer: nil)
                 if let to { if answers[to.id] == nil { await answers(to: to) }; if answers[to.id]?.contains(where: { $0.text == t && $0.when.contains("second") }) != true { answers[to.id, default: []].append(mine) } } else { comments.insert(mine, at: 0) }
             } catch { Library.front.failed(error) }

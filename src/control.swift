@@ -84,8 +84,8 @@ import AppKit
         let s = Shortcut(act, v, code, m); if wide, !s.mayBeWide { return "!everywhere: with ctrl, alt or cmd, and not for \(Shortcut.Act.allCases.filter { !$0.far }.map(\.rawValue).joined(separator: ", "))" }
         // The same key again is set anew where it stands.
         let id = k.at(code, m).flatMap { $0.act == act ? $0.id : nil } ?? k.add(act, v); if let v { k.amount(id, v) }
-        guard k.give(id, code, m) else { return "!" + (k.refused ?? "") }; k.wide(id, wide)
-        return k.refused.map { "!" + $0 } ?? ""
+        guard k.give(id, code, m) else { return "!" + (k.refused ?? "") }; let was = k.refused; k.wide(id, wide)
+        return k.refused.map { "!" + $0 } ?? was ?? ""
     }
     private static func answer(_ w: [String]) -> String {
         let p = lib.player, rest = w.dropFirst().joined(separator: " ")
