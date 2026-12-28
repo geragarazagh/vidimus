@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict> <!-- nosemgrep: ATS-consider-pinning (YouTube's certificates are Google's to change) -->
+<key>CFBundleIdentifier</key><string>com.geragaraza.vidimus</string>
+<key>CFBundleName</key><string>Vidimus</string>
+<key>CFBundleDisplayName</key><string>Vidimus</string>
+<key>CFBundleExecutable</key><string>Vidimus</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
+<key>NSAccentColorName</key><string>AccentColor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleVersion</key><string>0.1</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+<key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>com.geragaraza.vidimus.video</string><key>UTTypeDescription</key><string>Vidimus Video</string><key>UTTypeConformsTo</key><array><string>public.data</string></array></dict></array>
+<key>NSHighResolutionCapable</key><true/>
+<key>CFBundleLocalizations</key><array><string>en</string></array>
+<key>SUFeedURL</key><string></string>
+<key>SUPublicEDKey</key><string>URlTczL/bZGecdDnRO3qHJgOYtOCe5FOPhKetm3FNqY=</string>
+<key>SURequireSignedFeed</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAllowsAutomaticUpdates</key><false/>
+</dict></plist>

@@ -1,0 +1,5 @@
+Vidimus.app
+vendor/
+*.dmg
+.release
+appcast.xml

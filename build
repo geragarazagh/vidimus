@@ -1,0 +1,31 @@
+#!/bin/zsh
+# build: Vidimus.app beside this script. Needs Xcode (macOS 27 SDK, actool for the icon). Signed ad hoc unless SIGN_ID names a Developer ID certificate.
+# FAST=1: not optimised, for looking at it. CHECK=FILE.swift: that file with `enum Stub` in it answers for an account, for tests with no sign-in.
+# VERSION, FEED: another number and another feed, for a local test of the updater alone.
+set -e; cd ${0:A:h}
+version=${VERSION:-0.1} feed=${FEED:-https://github.com/geragarazagh/vidimus/releases/latest/download/appcast.xml} app=Vidimus.app sign=${SIGN_ID:--}
+export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+tmp=$(mktemp -d); trap 'rm -rf $tmp' EXIT; c=$tmp/$app/Contents; mkdir -p $c/{MacOS,Resources,Frameworks}
+
+# The updater: Sparkle, from its release, checked against a pinned checksum. Only what an app outside the sandbox runs goes in: no XPC services, no headers, Apple silicon alone.
+sparkle=2.10.1 sha=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' vendor/Sparkle.framework/Versions/B/Resources/Info.plist 2>/dev/null)" != $sparkle ]]; then
+  mkdir -p vendor $tmp/sparkle; curl -fsSL -o $tmp/s.tar.xz https://github.com/sparkle-project/Sparkle/releases/download/$sparkle/Sparkle-$sparkle.tar.xz
+  [[ "$(shasum -a 256 $tmp/s.tar.xz | cut -d' ' -f1)" == $sha ]] || { echo "Sparkle checksum mismatch"; exit 1 }
+  tar -xf $tmp/s.tar.xz -C $tmp/sparkle Sparkle.framework; rm -rf vendor/Sparkle.framework; ditto $tmp/sparkle/Sparkle.framework vendor/Sparkle.framework
+fi
+sp=$c/Frameworks/Sparkle.framework; ditto vendor/Sparkle.framework $sp; rm -rf $sp/{XPCServices,Headers,PrivateHeaders,Modules} $sp/Versions/B/{XPCServices,Headers,PrivateHeaders,Modules}
+for b in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do lipo $sp/Versions/B/$b -thin arm64 -output $tmp/thin; cp $tmp/thin $sp/Versions/B/$b; done
+
+swiftc ${${FAST:+-Onone}:--O} -swift-version 6 -target arm64-apple-macos27.0 -F vendor -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+  ${CHECK:+-DCHECK} ${CHECK:+$CHECK} kit/src/*.swift src/*.swift -o $c/MacOS/Vidimus
+cp Info.plist $c/; for k in CFBundleShortVersionString CFBundleVersion; do /usr/libexec/PlistBuddy -c "Set :$k $version" $c/Info.plist; done; /usr/libexec/PlistBuddy -c "Set :SUFeedURL $feed" $c/Info.plist
+cp Credits.html $c/Resources/; cp skills/vidimus/SKILL.md $c/Resources/; ditto kit/solver $c/Resources/solver
+xcrun actool $PWD/icon/AppIcon.icon $PWD/Assets.xcassets --compile $c/Resources --platform macosx --minimum-deployment-target 27.0 --app-icon AppIcon --accent-color AccentColor --output-partial-info-plist $tmp/p.plist >/dev/null
+
+# Hardened runtime and a timestamp are what notarisation asks for. An ad hoc build has no team, so dyld refuses the framework under library validation: only that build turns it off.
+stamp=(--timestamp); [[ $sign == - || -n $FAST ]] && stamp=(--timestamp=none); cp entitlements.plist $tmp/e.plist
+[[ $sign == - ]] && /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' $tmp/e.plist >/dev/null
+for p in $sp/Versions/B/Autoupdate $sp/Versions/B/Updater.app $sp; do codesign -f -s $sign $stamp -o runtime $p 2>/dev/null; done
+codesign -f -s $sign $stamp -o runtime --entitlements $tmp/e.plist $tmp/$app 2>/dev/null
+rm -rf $app; mv $tmp/$app .; echo $PWD/$app
