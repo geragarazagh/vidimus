@@ -49,7 +49,10 @@ let red = Color(nsColor: .systemRed)
 struct Thumb: View {
     var video: Video
     var body: some View {
-        Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { Picture(video: video.id) }.clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { Picture(video: video.id) }
+            // How much of it was watched, as at YouTube.
+            .overlay(alignment: .bottom) { if let s = Store.shared.watched[video.id] ?? video.seen { ZStack(alignment: .leading) { Color.white.opacity(0.45); GeometryReader { g in red.frame(width: g.size.width * max(0.02, s)) } }.frame(height: 4).accessibilityHidden(true) } }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(alignment: .bottomTrailing) {
                 if video.live || !video.length.isEmpty {
                     Text(video.live ? "Live" : video.length).font(.system(size: z(11), weight: .semibold).monospacedDigit()).foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 2)
@@ -204,7 +207,7 @@ struct Row: View {
                 Text(video.title).font(.system(size: z(16), weight: .semibold)).lineLimit(2).help(video.title)
                 if !video.channel.isEmpty { ChannelName(video: video, row: $over) }
                 // Of a saved file «3 weeks ago» was true only on the day it was saved.
-                if lib.screen == .downloads { FileFacts(key: video.id) } else { Text(video.info).font(.system(size: z(13))).foregroundStyle(.secondary).lineLimit(1) }
+                if lib.screen == .downloads { FileFacts(key: video.id); FileTongues(key: video.id) } else { Text(video.info).font(.system(size: z(13))).foregroundStyle(.secondary).lineLimit(1) }
                 if close { tools.frame(height: z(34)).padding(.leading, -8) }
             }.padding(.top, 4)
             Spacer(minLength: close ? 0 : z(150))
@@ -212,7 +215,7 @@ struct Row: View {
         .padding(10)
         .background(on ? AnyShapeStyle(red.opacity(0.18)) : over ? AnyShapeStyle(.quaternary.opacity(0.55)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay { if on { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(red, lineWidth: 2) } }
-        .modifier(Touch(video: video, over: $over)).drawn(video, lib).modifier(Between(v: video))
+        .modifier(Touch(video: video, over: $over)).drawn(video, lib).modifier(Between(v: video)).modifier(Seen(id: video.id))
         .overlay(alignment: .trailing) { if !close { tools.padding(.trailing, 14) } }
     }
     private var tools: some View {
@@ -247,7 +250,7 @@ struct Tile: View {
                     Text(video.info).font(.system(size: z(12))).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-        }.modifier(Touch(video: video, over: $over)).drawn(video, lib)
+        }.modifier(Touch(video: video, over: $over)).drawn(video, lib).modifier(Seen(id: video.id))
     }
 }
 /// A playlist: whose it is decides how it is opened, an account's own through the account.
@@ -362,7 +365,8 @@ struct Listing: View {
             else if lib.sifting != nil, f.next != nil { Wait().onAppear { lib.more() } }
             else { Blank(icon: lib.sifting == nil ? "play.rectangle" : "magnifyingglass", name: "No Videos") }
         } else {
-            ScrollView {
+            // Not `scrollTargetLayout`, by which a position can go to a row too: with it a list opened 90 pt lower than its beginning (macOS 27.2).
+            ScrollViewReader { rows in ScrollView {
                 if let h = f.head, case .channel = screen { VStack(alignment: .leading, spacing: 16) { ChannelHead(c: h, about: f.about, follow: f.follow); Shelves(f: f) }.padding([.horizontal, .top], 18) }
                 if items.isEmpty { if f.loading { ProgressView().controlSize(.small).padding(40) } else if let e = f.fault { Broken(why: e.localizedDescription) { lib.refresh() }.padding(40) } else { Blank(icon: "play.rectangle", name: "No Videos").padding(60) } }
                 else if grid { tiles(items) }
@@ -386,15 +390,20 @@ struct Listing: View {
             }
             // Asked by the place, not by the spinner's appearing: outside a lazy stack that appears at once, and a list would read itself to its end.
             .onScrollGeometryChange(for: Near.self) { Near(near: $0.contentSize.height - $0.visibleRect.maxY < 1500, high: $0.contentSize.height.rounded()) } action: { _, n in f.near = n.near; if n.near, f.fault == nil { lib.more() } }
+            .onChange(of: lib.reached) { rows.scrollTo(lib.reached.id) }.onChange(of: across, initial: true) { lib.across = across }
             .scrollPosition($place).environment(\.room, room - 48).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
             .onChange(of: f.tab) { place.scrollTo(y: 0) }.onChange(of: f.sort) { place.scrollTo(y: 0) }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in lib.tops[screen] = y }
+            }.onAppear { lib.visible = [] }
         }
     }
     private var who: Person? { switch screen { case .list(let p, _), .part(let p, _): p; default: nil } }
+    /// How many tiles the grid puts in a row, counted as it counts them.
+    private var least: CGFloat { lib.listed.first?.video?.tall == true ? z(160) : min(z(240), max(200, room - 40)) }
+    private var across: Int { grid ? max(1, Int((room - 36 + 16) / (least + 16))) : 1 }
     private func tiles(_ items: [Item]) -> some View {
         // Shorts stand upright, so more of them fit beside one another.
-        let tall = items.first?.video?.tall == true, least = tall ? z(160) : min(z(240), max(200, room - 40)), most = tall ? max(z(240), 240) : max(z(420), 420)
+        let tall = items.first?.video?.tall == true, most = tall ? max(z(240), 240) : max(z(420), 420)
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: least, maximum: most), spacing: 16, alignment: .top)], alignment: .leading, spacing: named ? 24 : 18) {
             ForEach(items) { i in switch i { case .video(let v): if v.tall == true { ShortTile(video: v) } else { Tile(video: v, named: named) }; case .deck(let d): DeckTile(d: d); default: EmptyView() } }
         }.padding(18)
@@ -499,7 +508,7 @@ struct Main: View {
         .modifier(Above())
     }
     private var title: String { lib.title(lib.screen) }
-    private var subtitle: String { switch lib.screen { case .list(let p, _), .part(let p, _): Store.shared.people.count > 1 ? p.name : ""; case .channel: lib.shown?.head?.subs ?? ""; default: "" } }
+    private var subtitle: String { switch lib.screen { case .list(let p, _), .part(let p, _): Store.shared.people.count > 1 ? p.name : ""; case .channel: lib.shown?.head?.subs ?? ""; case .downloads: Shelf.shared.weight; default: "" } }
     @ToolbarContentBuilder private var tools: some ToolbarContent {
         Ways()
         if case .search = lib.screen, let f = lib.shown, !f.sieves.isEmpty { ToolbarItem { SieveMenu(f: f) } }
@@ -511,4 +520,11 @@ struct Main: View {
         }
         Plus()
     }
+}
+
+/// Which videos of a list stand whole in the window: the arrows begin with the first of them, and scroll only to one that does not.
+private struct Seen: ViewModifier {
+    @Here private var lib
+    var id: String
+    func body(content: Content) -> some View { content.onScrollVisibilityChange(threshold: 0.97) { if $0 { lib.visible.insert(id) } else { lib.visible.remove(id) } }.onDisappear { lib.visible.remove(id) } }
 }

@@ -286,6 +286,9 @@ indirect enum Screen: Codable, Hashable { case blank, list(Person, YouTube.List)
 
     // MARK: channels followed, playlists, what is not wanted
 
+    /// Watched here a moment ago: the covers say so before the lists are read anew.
+    func saw(_ id: String, _ part: Double) { watched[id] = part }
+    private(set) var watched: [String: Double] = [:]
     /// Its page is opened: the dot of something new goes.
     func seen(_ id: String) { for p in has.keys { note(p) { h in if let i = h.follows.firstIndex(where: { $0.id == id }) { h.follows[i].fresh = false } } } }
     func follows(_ id: String, _ p: Person?) -> Bool { p.flatMap { has[$0]?.follows.contains { $0.id == id } } ?? false }
@@ -579,6 +582,7 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
         // What was skipped in the video before is no longer to be come back to.
         undo.removeAllActions(withTarget: t.own.player)
         t.own.player.passed = { [weak p = t.own.player] at in guard let p else { return }; let u = Store.shared.undo; u.registerUndo(withTarget: p) { p in MainActor.assumeIsolated { p.seek(at) } }; u.setActionName("Skip Sponsor") }
+        t.own.player.left = { Store.shared.saw($0, $1) }
         t.own.player.beside = { [weak t] d in if let t { Library.all.first { $0.leaves.contains { $0 === t } }?.onwards(t, d, play: t.own.player.wants) } }
         t.own.player.nears = { [weak t] d in t.flatMap { t in Library.all.first { $0.leaves.contains { $0 === t } }?.next(t, d) } != nil }
         t.own.player.after = { [weak t] in if let t { if Choice.onwards { Library.all.first { $0.leaves.contains { $0 === t } }?.onwards(t, 1, play: true) } } }
@@ -590,8 +594,9 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     /// off, the first first.
     private var lenders: [Person] {
         // Only one of whom it is known: an account just signed in has not been asked yet.
-        let quiet = Person.all.filter { signed.contains($0) && store.has[$0]?.records == false }
-        guard let a = acting, !quiet.contains(a) else { return quiet }
+        // Not a channel besides an account's own: the page would open under the account's own, and into its history.
+        let quiet = Person.all.filter { signed.contains($0) && store.has[$0]?.records == false && $0.page.isEmpty }
+        guard let a = acting, !quiet.contains(a), a.page.isEmpty else { return quiet }
         return [a] + quiet
     }
     func name(_ t: Leaf) -> String {
@@ -728,7 +733,7 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     // MARK: the accounts
 
     /// nil: another account than those here.
-    func signIn(_ p: Person?) { SignIn.show(p) { [weak self] p in guard let self else { return }; Jar.forget(p); dead = nil; store.signed(in: p); if active == nil || Person.all.count == 1 { hand(to: p); if screen == .blank { nav.go(.list(p, .later)) } }; if case .watch(let v, _) = screen, active == p { watching?.stop(); watching = Watching(v, who: p, player); if player.fault != nil { player.again() } } } }
+    func signIn(_ p: Person?) { SignIn.show(p) { [weak self] all in guard let self, let p = all.first else { return }; all.forEach(Jar.forget); dead = nil; all.forEach(store.signed(in:)); if active == nil || Person.all.count == all.count { hand(to: p); if screen == .blank { nav.go(.list(p, .later)) } }; if case .watch(let v, _) = screen, active == p { watching?.stop(); watching = Watching(v, who: p, player); if player.fault != nil { player.again() } } } }
     /// The likes, Watch Later and comments are this one's from now on; the video goes on.
     private var handed: Set<Leaf.ID> = []         // the tabs that have not heard of it yet
     func hand(to p: Person) { active = p; handed = Set(leaves.filter { $0 !== leaf && $0.own.watching != nil }.map(\.id)); UserDefaults.standard.set(p.id, forKey: "active"); if let w = watching { w.change(acting); if player.bySite { player.again() } }; store.strange(); if case .channel = screen { load(screen) } }
@@ -795,13 +800,34 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     /// ⌘ and Shift as in a list of Finder's (read off it in macOS 27, 2026-12-26): ⌘ puts one in or out, while something is marked; with nothing marked ⌘ opens a tab, as in Safari; Shift takes all from the last
     /// one pressed to this one, and a second Shift draws the same stretch longer or shorter; what else is marked stays. With nothing marked Shift marks
     /// the one alone, where Finder would begin from the top of the list.
-    func pick(_ v: Video) { if picked.contains(v.id) { picked.remove(v.id) } else { picked.insert(v.id) }; lastPick = v.id; stretch = [] }
+    func pick(_ v: Video) { if picked.contains(v.id) { picked.remove(v.id) } else { picked.insert(v.id) }; lastPick = v.id; reach = nil; stretch = [] }
     func pick(upTo v: Video) {
+        reach = nil
         let all = listed.compactMap(\.video?.id)
         guard !picked.isEmpty, let to = all.firstIndex(of: v.id), let from = lastPick.flatMap({ all.firstIndex(of: $0) }) else { picked = [v.id]; lastPick = v.id; stretch = []; return }
         let new = Set(all[min(from, to)...max(from, to)]); picked = picked.subtracting(stretch).union(new); stretch = new
     }
     @ObservationIgnored private var stretch: Set<String> = []       // what the last Shift has taken
+    /// How many stand beside one another, and which are seen whole: the page says.
+    @ObservationIgnored var across = 1
+    @ObservationIgnored var visible: Set<String> = []
+    struct Reach: Equatable { var id: String, turn: Int }
+    private(set) var reached = Reach(id: "", turn: 0)
+    @ObservationIgnored private var reach: String?          // the far end of what Shift and the arrows have marked
+    /// The arrows go from one video to the next and mark it, with Shift more of them, as in Finder; Return opens the one marked.
+    func walk(_ code: Int, _ shift: Bool) -> Bool {
+        let all = listed.compactMap(\.video).filter { $0.tall != true }; guard !all.isEmpty else { return false }          // Shorts are not marked
+        if code == 36 || code == 76 { guard !shift, picked.count == 1, let v = all.first(where: { picked.contains($0.id) }) else { return false }; watch(v); return true }
+        guard let d = [123: -1, 124: 1, 125: across, 126: -across][code], across > 1 || code > 124 else { return false }
+        let to: Video
+        if let at = (reach ?? lastPick ?? picked.first).flatMap({ i in picked.contains(i) ? all.firstIndex { $0.id == i } : nil }) {
+            // A last row shorter than the others is reached all the same.
+            to = all[all.indices.contains(at + d) ? at + d : d > 1 && at / across < (all.count - 1) / across ? all.count - 1 : at]
+        } else { to = all.first { visible.contains($0.id) } ?? all[0] }
+        if shift { pick(upTo: to) } else { picked = [to.id]; lastPick = to.id; stretch = [] }
+        reach = to.id; if !visible.contains(to.id) { reached = Reach(id: to.id, turn: reached.turn + 1) }
+        return true
+    }
     func pickAll() { picked = Set(listed.compactMap(\.video?.id)) }
     var marked: [Video] { let p = picked; return p.isEmpty ? [] : listed.compactMap(\.video).filter { p.contains($0.id) } }
     func copy(_ v: [Video]) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(v.map { "https://youtu.be/\($0.id)" }.joined(separator: "\n"), forType: .string) }
@@ -887,8 +913,10 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     private func tell() {
         telling?.cancel()
         telling = Task { [player] in
+            guard let who, Store.shared.has[who]?.records == true, let r = try? await YouTube.shared.report(video.id, who: who), !Task.isCancelled else { return }
+            if let s = r.from, player.video?.id == video.id { player.aim(s) }
             while !(player.playing && !player.waiting) || player.bySite { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return } }
-            guard let who, Store.shared.has[who]?.records == true, !player.live, let r = try? await YouTube.shared.report(video.id, who: who), !Task.isCancelled else { return }
+            guard !player.live else { return }
             var from = player.place.seconds, last = from
             func send(_ a: Double?, _ b: Double) { Task.detached { await YouTube.shared.tell(r, from: a, to: b, who: who) } }
             send(nil, from)

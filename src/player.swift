@@ -124,8 +124,8 @@ import Observation
     func open(_ v: Video, at: Double? = nil, rate r: Float? = nil, track t: String? = nil) {
         if video?.id == v.id, fault == nil { if let at { seek(at) }; return }
         leave(on: true); if lapsed { subtitles = true; lapsed = false }
-        video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
-        start(at: at ?? (remembers() ? Places.shared[v.id] : 0), fresh: false, play: false); mark(from: at)
+        video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; free = at == nil; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
+        start(at: at ?? (remembers() ? Places.shared.lately(v.id) ? Places.shared[v.id] : v.from ?? Places.shared[v.id] : 0), fresh: false, play: false); mark(from: at)
     }
     private func start(at: Double, fresh: Bool, play go: Bool) {
         guard let v = video else { return }
@@ -238,9 +238,19 @@ import Observation
     }
     /// Whether a video left goes on from its place the next time: as at YouTube, only for an account whose watch history is on.
     @ObservationIgnored var remembers: () -> Bool = { false }
+    /// How far it was watched, for the covers in the lists.
+    @ObservationIgnored var left: ((String, Double) -> Void)?
+    @ObservationIgnored private var free = false        // opened with no place asked for
+    /// YouTube says it was left there on another device; not once it has been touched here.
+    func aim(_ s: Double) {
+        guard fresh, free, !live, s > 5, let v = video, !Places.shared.lately(v.id), abs(place.seconds - s) > 3 else { return }
+        place.seconds = s
+        if let site { site.seek(s) } else if av != nil { target = s; if !seeking { jump() } }
+    }
     func keep() {
         guard let v = video, !live, place.length > 0, remembers() else { return }
-        Places.shared[v.id] = ended || place.seconds > place.length - 5 ? 0 : place.seconds
+        let over = ended || place.seconds > place.length - 5, at = over ? 0 : place.seconds
+        Places.shared[v.id] = at; if !fresh { left?(v.id, over ? 1 : at / place.length) }
     }
 
     // MARK: what happens by itself
@@ -562,10 +572,13 @@ import Observation
     private var all: [One]
     func clear() { all = []; try? FileManager.default.removeItem(at: file) }
     private init() { all = (try? JSONDecoder().decode([One].self, from: Data(contentsOf: file))) ?? [] }
+    /// Left here a few minutes ago: YouTube and a list read before may not know it yet.
+    func lately(_ id: String) -> Bool { stamps[id].map { $0 > .now - 600 } ?? false }
+    private var stamps: [String: Date] = [:]
     subscript(id: String) -> Double {
         get { all.first { $0.id == id }?.at ?? 0 }
         set {
-            all.removeAll { $0.id == id }; if newValue > 5 { all.insert(One(id: id, at: newValue), at: 0) }
+            stamps[id] = .now; all.removeAll { $0.id == id }; if newValue > 5 { all.insert(One(id: id, at: newValue), at: 0) }
             try? FileManager.default.createDirectory(at: Session.folder, withIntermediateDirectories: true)
             try? JSONEncoder().encode(Array(all.prefix(200))).write(to: file, options: .atomic)
         }

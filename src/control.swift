@@ -160,6 +160,9 @@ import AppKit
             Shelf.shared.want([v], x)
         case "download-list": switch lib.screen { case .list, .playlist: lib.download(lib.screen, lib.title(lib.screen)); default: return "!no playlist is shown" }
         case "files": return Shelf.shared.saved.map { "\($0.id)\t\($0.facts)\t\(Shelf.shared.url($0).path)" }.joined(separator: "\n") + Shelf.shared.under.map { "\n\($0.key)\t\($0.value.fault ?? "\(Int($0.value.part * 100))%")" }.joined()
+        #if CHECK
+        case "choose": Task { let l = (try? await YouTube.shared.channels(Person.all[0])) ?? []; lib.notice = (SignIn.choose(l) ?? []).map { "\($0.name) \($0.page ?? "own")" }.joined(separator: "; ") }
+        #endif
         default: return "!unknown: \(w.first ?? "")\n" + help
         }
         let screen = switch lib.screen { case .blank: "blank"; case .list(let p, .other(let i)): "list \(i) \(p.id)"; case .list(let p, let l): "\(l == .later ? "later" : "liked") \(p.id)"; case .part(let p, let x): "\(x.rawValue) \(p.id)"; case .playlist(let i): "playlist \(i)"; case .search(let q): "search \(q)"; case .channel(let c): "channel \(c)"; case .downloads: "downloads"; case .watch(let v, _): "watch \(v.id)" }

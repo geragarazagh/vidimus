@@ -17,6 +17,7 @@ struct Want: Codable, Hashable, Sendable {
 /// `less`: YouTube has it higher than this Mac opens it from a file, so with a connection the stream is played.
 struct Saved: Codable, Hashable, Identifiable, Sendable {
     var video: Video, file: String, less: Bool? = nil, want: Want? = nil, height: Int? = nil, size: Int? = nil
+    var sounds: [String]? = nil, words: [String]? = nil          // the languages that lie in the file, read out of it once
     var id: String { want?.key(video.id) ?? video.id }
     var film: Bool { (want ?? Want()).whole }
     /// «2160p  287 MB», «Audio  6 MB», «1:20 – 3:40  1080p  31 MB».
@@ -89,7 +90,7 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     func again(_ k: String) { under[k] = Pace(); go() }
     private func drop(_ k: String) { under[k] = nil; coming.removeAll { $0.id == k }; keep() }
     /// Two at a time, the first asked for first.
-    func go() { for c in coming.reversed() where works.count < 2 && works[c.id] == nil && under[c.id]?.fault == nil { download(c) } }
+    func go() { learn(); for c in coming.reversed() where works.count < 2 && works[c.id] == nil && under[c.id]?.fault == nil { download(c) } }
     /// The line dropped: in half a minute it goes on by itself, so the ring stays.
     private func rest() { guard resting == nil else { return }; resting = Task { try? await Task.sleep(for: .seconds(30)); resting = nil; go() } }
     /// The new copy was made while the old one lay there, so it is called «… 2»: the old one gone, it takes its name.
@@ -98,6 +99,27 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
         let n = at(new), o = at(old), base = o.deletingPathExtension().lastPathComponent
         guard n.deletingLastPathComponent() == o.deletingLastPathComponent(), n.pathExtension == o.pathExtension, n.lastPathComponent.hasPrefix(base + " "), Int(n.deletingPathExtension().lastPathComponent.dropFirst(base.count + 1)) != nil, !FileManager.default.fileExists(atPath: o.path), (try? FileManager.default.moveItem(at: n, to: o)) != nil else { return new }
         return old
+    }
+    /// All of it together.
+    var weight: String { let n = saved.compactMap(\.size).reduce(0, +); return n == 0 ? "" : Saved.amount(n) }
+    /// What a film has in it is read from the film itself, so that those of before are told as well.
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    private func learn() {
+        func unread(_ s: Saved) -> Bool { s.sounds == nil && !away.contains(s.id) && [.film, .sound].contains((s.want ?? Want()).kind) }
+        guard reading == nil, saved.contains(where: unread) else { return }
+        reading = Task {
+            defer { reading = nil }
+            for s in saved where unread(s) {
+                let a = AVURLAsset(url: url(s))
+                func tongues(_ c: AVMediaCharacteristic) async -> [String] {
+                    guard let g = try? await a.loadMediaSelectionGroup(for: c) else { return [] }
+                    return g.options.compactMap { $0.extendedLanguageTag.map(Tongue.base) }.filter { $0 != "und" }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+                }
+                let h = await tongues(.audible), w = await tongues(.legible)
+                if let i = saved.firstIndex(where: { $0.id == s.id && $0.file == s.file }) { saved[i].sounds = h; saved[i].words = w }
+            }
+            write()
+        }
     }
     /// What a quit in the middle of a download left behind.
     static func sweep() {

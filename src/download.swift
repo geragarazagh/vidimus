@@ -138,7 +138,7 @@ struct FileRow: View {
         let s = Shelf.shared, u = s.file(key), under = s.under[key] != nil
         HStack(alignment: .top, spacing: 16) {
             Thumb(video: cut).frame(width: Row.cover(room))
-            VStack(alignment: .leading, spacing: 5) { Text(video.title).font(.system(size: z(16), weight: .semibold)).lineLimit(2).help(video.title); Text(video.channel).font(.system(size: z(13))).foregroundStyle(.secondary).lineLimit(1); FileFacts(key: key) }.padding(.top, 4)
+            VStack(alignment: .leading, spacing: 5) { Text(video.title).font(.system(size: z(16), weight: .semibold)).lineLimit(2).help(video.title); Text(video.channel).font(.system(size: z(13))).foregroundStyle(.secondary).lineLimit(1); FileFacts(key: key); FileTongues(key: key) }.padding(.top, 4)
             Spacer(minLength: z(100))
         }
         .padding(10).background(over ? AnyShapeStyle(.quaternary.opacity(0.55)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).contentShape(.rect).hand()
@@ -175,5 +175,16 @@ struct FileFacts: View {
             else if s.far(key), s.one(key) == nil { Text("On a disk that is not connected") }
             else { Text((s.saved.first { $0.id == key } ?? s.one(key))?.facts ?? "") }
         }.font(.system(size: z(13)).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+    }
+}
+
+/// The languages of the sounds and of the subtitles that lie in the file.
+struct FileTongues: View {
+    var key: String
+    var body: some View {
+        if let s = Shelf.shared.one(key), Shelf.shared.way(key) == nil {
+            let l = [("Audio", s.sounds), ("Subtitles", s.words)].compactMap { n, l in l.flatMap { $0.isEmpty ? nil : n + ": " + $0.map(Tongue.name).joined(separator: ", ") } }.joined(separator: "   ")
+            if !l.isEmpty { Text(l).font(.system(size: z(13))).foregroundStyle(.secondary).lineLimit(1).help(l) }
+        }
     }
 }

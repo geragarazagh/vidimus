@@ -36,7 +36,7 @@ import WebKit
         let now = await store.httpCookieStore.allCookies().filter { $0.domain.hasSuffix("youtube.com") && !$0.name.hasPrefix("ST-") }
         let c = Dictionary(now.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
         guard Self.all[who] === self, !Task.isCancelled, c["__Secure-3PAPISID"] != nil, c["LOGIN_INFO"] != nil, c["SID"] != nil, c != Session.read(who) else { return }
-        try? Session.write(c, who)
+        Session.renew(c, who)
     }
 }
 

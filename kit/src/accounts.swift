@@ -12,13 +12,16 @@ struct Person: Codable, Hashable, Identifiable, Sendable {
     func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); try c.encode(id) }
 
     /// `name`: as Google had it at the sign-in; `handle`: how others see the account.
-    struct Card: Codable, Hashable, Sendable { var id: String, name: String, handle: String, face: String? }
+    /// `page`: the number of a channel the Google account runs besides its own.
+    struct Card: Codable, Hashable, Sendable { var id: String, name: String, handle: String, face: String?, page: String? = nil }
     private static let file = Session.folder.appending(path: "accounts.json")
     private static let kept = Mutex<[Card]>((try? JSONDecoder().decode([Card].self, from: Data(contentsOf: file))) ?? [])
     static var cards: [Card] { kept.withLock { $0 } }
     static var all: [Person] { cards.map { Person($0.id) } }
     var card: Card? { Self.cards.first { $0.id == id } }
     var name: String { card?.name ?? "" }
+    /// What makes a request this channel's, where the account has several.
+    var page: [String: String] { card?.page.map { ["X-Goog-PageId": $0] } ?? [:] }
     static func put(_ c: Card) { change { l in if let i = l.firstIndex(where: { $0.id == c.id }) { l[i] = c } else { l.append(c) } } }
     static func remove(_ p: Person) { change { l in l.removeAll { $0.id == p.id } } }
     private static func change(_ f: (inout [Card]) -> Void) {
@@ -46,6 +49,10 @@ enum Session {
         kept.withLock { $0[p] = c }; return c
     }
     static func remove(_ p: Person) { kept.withLock { $0[p] = nil }; Safe.remove(p.id) }
+    /// Cookies Google has renewed: the channels of one account share them, and by an old set the others would be signed out.
+    static func renew(_ c: [String: String], _ p: Person) {
+        for q in Person.all where q == p || read(q)?["__Secure-3PAPISID"] == c["__Secure-3PAPISID"] { try? write(c, q) }
+    }
     static func write(_ c: [String: String], _ p: Person) throws { try Safe.write(JSONEncoder().encode(c), p.id); kept.withLock { $0[p] = c } }
 }
 
@@ -72,15 +79,16 @@ private enum Safe {
 @MainActor final class SignIn: NSObject, WKNavigationDelegate, NSWindowDelegate {
     static var open: SignIn?
     static let start = URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&hl=en&continue=" + "https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
-    private let web: WKWebView, window: NSWindow, who: Person?, done: (Person) -> Void
+    private let web: WKWebView, window: NSWindow, who: Person?, done: ([Person]) -> Void
     private var place: NSKeyValueObservation?
 
+    /// `done` is given all that are signed in by it, the one meant first.
     /// `who`: an account Google has signed out; nil: another one. Whichever account is then really signed in to, that one it is.
-    static func show(_ who: Person?, _ done: @escaping (Person) -> Void) {
+    static func show(_ who: Person?, _ done: @escaping ([Person]) -> Void) {
         if let o = open { if o.who == who { o.window.makeKeyAndOrderFront(nil); return }; o.window.close() }
         open = SignIn(who, done)
     }
-    private init(_ who: Person?, _ done: @escaping (Person) -> Void) {
+    private init(_ who: Person?, _ done: @escaping ([Person]) -> Void) {
         self.who = who; self.done = done
         let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent()
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 520, height: 680), configuration: c)
@@ -101,18 +109,37 @@ private enum Safe {
         return .cancel
     }
     private func finish() async {
-        let all = await web.configuration.websiteDataStore.httpCookieStore.allCookies().filter { $0.domain.hasSuffix("youtube.com") }
-        let c = Dictionary(all.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a }), new = Person(String(UUID().uuidString.prefix(8)).lowercased())
+        let got = await web.configuration.websiteDataStore.httpCookieStore.allCookies().filter { $0.domain.hasSuffix("youtube.com") }
+        let jar = Dictionary(got.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a }), new = Person(String(UUID().uuidString.prefix(8)).lowercased())
         defer { Session.remove(new) }
         do {
-            guard Set(c.keys).isSuperset(of: ["__Secure-3PAPISID", "LOGIN_INFO"]) else { throw Fault.refused("Google did not finish the sign-in.") }
-            try Session.write(c, new)
-            // One account under two names would mix its lists up: it is known by its handle, and an account already here is only signed in anew.
-            var card = try await YouTube.shared.account(new); let old = Person.cards.first { $0.handle == card.handle && ($0.handle.hasPrefix("@") || $0.id == who?.id) }          // without a channel the handle is only a name, and two may have one
-            if let old { card.id = old.id; card.name = old.name } else { card.id = String(UUID().uuidString.prefix(8)).lowercased() }
-            let p = Person(card.id); try Session.write(c, p); Person.put(card)
-            window.close(); done(p)
+            guard Set(jar.keys).isSuperset(of: ["__Secure-3PAPISID", "LOGIN_INFO"]) else { throw Fault.refused("Google did not finish the sign-in.") }
+            try Session.write(jar, new)
+            // Which of its channels, if it has several; then each is an account of its own here. One that is here already is known by its handle and is only
+            // signed in anew, all of this Google account with it.
+            var all = (try? await YouTube.shared.channels(new)) ?? []; if all.count < 2 { all = [try await YouTube.shared.account(new)] }
+            func old(_ c: Person.Card) -> Person.Card? { Person.cards.first { $0.handle == c.handle && $0.page == c.page && ($0.handle.hasPrefix("@") || $0.id == who?.id) } }          // without a channel the handle is only a name, and two may have one
+            let fresh = all.filter { old($0) == nil }, asked = all.count > 1 && !fresh.isEmpty && who == nil ? Self.choose(fresh) : who == nil ? fresh : []
+            guard let asked else { window.close(); return }
+            var on: [Person] = []; for c in all { if let o = old(c) { let p = Person(o.id); try Session.write(jar, p); on.append(p) } }
+            func add(_ x: Person.Card) throws { var c = x; c.id = String(UUID().uuidString.prefix(8)).lowercased(); let p = Person(c.id); try Session.write(jar, p); Person.put(c); on.append(p) }
+            let had = on.count; for x in asked { try add(x) }
+            // Signed in to another account than the one asked for, and it is not here yet: it is added.
+            if on.isEmpty, let c = all.first { try add(c) }
+            // The one asked for goes first, else the first of the new ones, else the first of all.
+            if let i = on.firstIndex(where: { $0 == who }) ?? (on.count > had ? had : nil) { on.insert(on.remove(at: i), at: 0) }
+            window.close(); done(on)
         } catch { NSAlert(error: error).runModal(); web.load(URLRequest(url: Self.start)) }
+    }
+    /// nil: none of them.
+    static func choose(_ all: [Person.Card]) -> [Person.Card]? {
+        let a = NSAlert(); a.messageText = all.count == 1 ? "Add this channel?" : "Which channels are to be added?"; a.addButton(withTitle: "Add"); a.addButton(withTitle: "Cancel")
+        let boxes = all.enumerated().map { n, c in let b = NSButton(checkboxWithTitle: c.handle == c.name ? c.name : "\(c.name)  \(c.handle)", target: nil, action: nil); b.state = n == 0 ? .on : .off; return b }
+        let l = NSStackView(views: boxes); l.orientation = .vertical; l.alignment = .leading; l.spacing = 8; l.setFrameSize(l.fittingSize)
+        // More than some twelve scroll.
+        if l.frame.height > 300 { let s = NSScrollView(frame: NSRect(x: 0, y: 0, width: l.frame.width + 20, height: 300)); s.drawsBackground = false; s.hasVerticalScroller = true; s.documentView = l; l.scroll(NSPoint(x: 0, y: l.frame.height)); a.accessoryView = s } else { a.accessoryView = l }
+        guard a.runModal() == .alertFirstButtonReturn else { return nil }
+        let on = zip(all, boxes).filter { $1.state == .on }.map(\.0); return on.isEmpty ? nil : on
     }
     func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError e: Error) {
         let e = e as NSError

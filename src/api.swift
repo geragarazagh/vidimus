@@ -12,6 +12,7 @@ struct Video: Codable, Hashable, Identifiable, Sendable {
     var live = false
     var tall: Bool? = nil           // a Short. Optional, as `face`: what was kept before these came has neither
     var face: String? = nil         // the channel's, where the list brings it
+    var seen: Double? = nil, from: Double? = nil        // how much of it was watched, 0 to 1, and where it was left: told only to an account whose history is on
     var link: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }
 }
 struct Channel: Codable, Hashable, Identifiable, Sendable { var id: String, name: String, art: String?, subs: String, handle = "", banner: String? = nil, text = "", more: String? = nil }     // more: the key to About
@@ -270,7 +271,7 @@ actor YouTube {
         guard let c = Session.read(who), let sid = c["__Secure-3PAPISID"] else { throw Fault.signedOut(who) }
         // nosemgrep (the form of YouTube's own request, nothing is protected by it)
         let now = Int(Date.now.timeIntervalSince1970), hash = Insecure.SHA1.hash(data: Data("\(now) \(sid) \(origin)".utf8)).map { String(format: "%02x", $0) }.joined()
-        return ["Cookie": c.map { "\($0)=\($1)" }.joined(separator: "; "), "X-Goog-AuthUser": "0", "Authorization": "SAPISIDHASH \(now)_\(hash)"]
+        return ["Cookie": c.map { "\($0)=\($1)" }.joined(separator: "; "), "X-Goog-AuthUser": "0", "Authorization": "SAPISIDHASH \(now)_\(hash)"].merging(who.page) { $1 }
     }
     /// The account's name for the others and its picture.
     func account(_ who: Person) async throws -> Person.Card {
@@ -278,6 +279,15 @@ actor YouTube {
         guard h.there else { throw Fault.signedOut(who) }
         let n = h["channelHandle"].text
         return Person.Card(id: who.id, name: h["accountName"].text, handle: n.isEmpty ? h["accountName"].text : n, face: Self.art(h["accountPhoto"])?.replacing(#/=s[0-9]+/#, with: "=s176"))
+    }
+
+    /// The channels of a Google account: its own and those it runs, each with the number that goes with every request (its own has none).
+    func channels(_ who: Person) async throws -> [Person.Card] {
+        try await ask("account/accounts_list", ["requestType": "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER", "callCircumstance": "SWITCHING_USERS_FULL"], who: who).all("accountItemRenderer").filter { $0["isDisabled"].v as? Bool != true }.map(Self.card)
+    }
+    static func card(_ i: J) -> Person.Card {
+        let n = i["channelHandle"].text, name = i["accountName"].text
+        return Person.Card(id: "", name: name, handle: n.isEmpty ? name : n, face: Self.art(i["accountPhoto"])?.replacing(#/=s[0-9]+/#, with: "=s176"), page: i.all("pageIdToken").first?["pageId"].string)
     }
 
     // MARK: a video
@@ -768,7 +778,7 @@ actor YouTube {
             let who = r["ownerText"].there ? r["ownerText"] : r["shortBylineText"], live = r.all("thumbnailOverlayTimeStatusRenderer").contains { $0["style"].string == "LIVE" } || r["badges"].all("style").contains { $0.string == "BADGE_STYLE_TYPE_LIVE_NOW" }
             let info = r["videoInfo"].there ? r["videoInfo"]["runs"].array.compactMap { $0["text"].string }.filter { $0 != " • " } : [r["shortViewCountText"].there ? r["shortViewCountText"].text : r["viewCountText"].text, r["publishedTimeText"].text]
             return .video(Video(id: id, title: r["title"].text, channel: who.text, channelID: who["runs"][0]["navigationEndpoint"]["browseEndpoint"]["browseId"].string, length: live ? "" : r["lengthText"].text, info: info.filter { !$0.isEmpty }.joined(separator: "  "), live: live,
-                                face: Self.art(r["channelThumbnailSupportedRenderers"].first("thumbnail"))))
+                                face: Self.art(r["channelThumbnailSupportedRenderers"].first("thumbnail")), seen: Self.part(r.all("thumbnailOverlayResumePlaybackRenderer").first?["percentDurationWatched"].number), from: r["navigationEndpoint"]["watchEndpoint"]["startTimeSeconds"].number))
         }
         let c = x["channelRenderer"]
         if let id = c["channelId"].string {
@@ -805,8 +815,11 @@ actor YouTube {
         let live = badge.contains { $0.uppercased() == "LIVE" }
         // In the home page's rows the name leads nowhere by itself: the face beside it does.
         let face = meta["image"]; if name.isEmpty, face.there, let c = face.first("browseId").string, c.hasPrefix("UC") { home = c; if let n = lines.first?.first?.text { name = n; info.removeAll { $0 == n } } }
-        return .video(Video(id: id, title: meta["title"].text, channel: name, channelID: home, length: badge.first { $0.contains(":") } ?? "", info: info.filter { !$0.isEmpty }.joined(separator: "  "), live: live, face: face.first("avatarViewModel")["image"]["sources"].array.last?["url"].string))
+        return .video(Video(id: id, title: meta["title"].text, channel: name, channelID: home, length: badge.first { $0.contains(":") } ?? "", info: info.filter { !$0.isEmpty }.joined(separator: "  "), live: live, face: face.first("avatarViewModel")["image"]["sources"].array.last?["url"].string,
+                            seen: Self.part(l["contentImage"].all("thumbnailOverlayProgressBarViewModel").first?["startPercent"].number), from: l["rendererContext"].first("watchEndpoint")["startTimeSeconds"].number))
     }
+    /// Per cent to a share; nothing where nothing was watched.
+    private static func part(_ n: Double?) -> Double? { n.flatMap { $0 > 0 ? min(1, $0 / 100) : nil } }
     private static func art(_ j: J) -> String? {
         guard let u = j["thumbnails"].array.last?["url"].string else { return nil }
         return u.hasPrefix("//") ? "https:" + u : u
@@ -877,12 +890,12 @@ actor YouTube {
 
     // MARK: what is watched, told to YouTube: only for an account whose history is on
 
-    struct Report: Sendable { var began: URL, went: URL, mark: String }
+    struct Report: Sendable { var began: URL, went: URL, mark: String, from: Double? }        // from: where it was left, on whatever device
     /// The two addresses the site itself reports to, for this one watching of the video.
     func report(_ id: String, who: Person) async throws -> Report? {
-        let t = try await ask("player", ["videoId": id, "contentCheckOk": true, "racyCheckOk": true], who: who)["playbackTracking"]
+        let j = try await ask("player", ["videoId": id, "contentCheckOk": true, "racyCheckOk": true], who: who), t = j["playbackTracking"]
         guard let a = t["videostatsPlaybackUrl"]["baseUrl"].string.flatMap(URL.init(string:)), let b = t["videostatsWatchtimeUrl"]["baseUrl"].string.flatMap(URL.init(string:)) else { return nil }
-        return Report(began: a, went: b, mark: String((0..<16).map { _ in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_".randomElement()! }))
+        return Report(began: a, went: b, mark: String((0..<16).map { _ in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_".randomElement()! }), from: j["playerConfig"]["playbackStartConfig"]["startSeconds"].number)
     }
     /// `from` nil: it has begun at `to`; otherwise the stretch that has been watched.
     func tell(_ r: Report, from: Double?, to: Double, who: Person) async {
@@ -892,7 +905,7 @@ actor YouTube {
         guard var u = URLComponents(url: from == nil ? r.began : r.went, resolvingAgainstBaseURL: false) else { return }
         u.queryItems = (u.queryItems ?? []).filter { q[$0.name] == nil } + q.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let to = u.url else { return }
-        var a = URLRequest(url: to); a.setValue(Self.siteAgent, forHTTPHeaderField: "User-Agent"); a.setValue(c.map { "\($0)=\($1)" }.joined(separator: "; "), forHTTPHeaderField: "Cookie")
+        var a = URLRequest(url: to); a.setValue(Self.siteAgent, forHTTPHeaderField: "User-Agent"); a.setValue(c.map { "\($0)=\($1)" }.joined(separator: "; "), forHTTPHeaderField: "Cookie"); for (k, v) in who.page { a.setValue(v, forHTTPHeaderField: k) }
         _ = try? await net.data(for: a)
     }
 }

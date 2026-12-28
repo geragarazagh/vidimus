@@ -107,18 +107,21 @@ struct KeepSign: View {
 
 /// A sign that is pressed. `on`: it is so now. `tick`: what it did is not seen elsewhere, so the sign turns into a tick for a moment, as Copy does in Ambo.
 struct Tool: View {
-    var name: String, icon: String, on = false, tick = false, busy: Bool? = nil, act: () -> Bool         // busy: a wheel in its place; nil: it is never so
-    init(name: String, icon: String, on: Bool = false, busy: Bool? = nil, act: @escaping () -> Void) { self.name = name; self.icon = icon; self.on = on; self.busy = busy; self.act = { act(); return true } }
+    var name: String, icon: String, on = false, tick = false, busy: Bool? = nil, count: String? = nil, act: () -> Bool         // count: how many, beside the sign; busy: a wheel in its place; nil: it is never so
+    init(name: String, icon: String, on: Bool = false, busy: Bool? = nil, count: String? = nil, act: @escaping () -> Void) { self.name = name; self.icon = icon; self.on = on; self.busy = busy; self.count = count; self.act = { act(); return true } }
     init(name: String, icon: String, tick: Bool, act: @escaping () -> Bool) { self.name = name; self.icon = icon; self.tick = tick; self.act = act }
     @State private var over = false
     @State private var done = 0
     @State private var ticked = false
     var body: some View {
         Button { if act(), tick { done += 1 } } label: {
+            HStack(spacing: 0) {
             Image(systemName: ticked ? "checkmark" : icon).modifier(Turning(icon: ticked ? "checkmark" : icon, soft: tick || busy != nil)).font(.system(size: z(16))).opacity(busy == true ? 0 : 1)
-                .foregroundStyle(on ? AnyShapeStyle(.tint) : over ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)).animation(Motion.hover, value: over).frame(width: z(34), height: z(34)).overlay { if busy == true { ProgressView().controlSize(.small).transition(.opacity) } }.animation(Motion.over, value: busy).contentShape(.rect)
+                .foregroundStyle(on ? AnyShapeStyle(.tint) : over ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)).animation(Motion.hover, value: over).frame(width: z(34), height: z(34)).overlay { if busy == true { ProgressView().controlSize(.small).transition(.opacity) } }.animation(Motion.over, value: busy)
+            if let count { Text(count).font(.system(size: z(13)).monospacedDigit()).foregroundStyle(over ? .primary : .secondary).fixedSize().padding(.trailing, z(8)) }
+            }.contentShape(.rect)
         }
-        .buttonStyle(Lit(over: over && busy != true)).hand().allowsHitTesting(busy != true).onHover { over = $0 }.help(name).accessibilityLabel(name)
+        .buttonStyle(Lit(over: over && busy != true)).hand().allowsHitTesting(busy != true).onHover { over = $0 }.help(name).accessibilityLabel(count.map { name + ", " + $0 } ?? name)
         .task(id: done) { guard done > 0 else { return }; ticked = true; try? await Task.sleep(for: .seconds(Motion.tick)); if !Task.isCancelled { ticked = false } }
     }
 }

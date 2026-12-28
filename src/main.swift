@@ -54,8 +54,9 @@ struct Root: View {
     }
     /// The keys while a video is open: those of the settings, and YouTube's digits.
     override func key(_ code: UInt16, _ m: NSEvent.ModifierFlags, again: Bool) -> Bool {
-        guard player.video != nil else { return false }
         let bare = m.isEmpty, c = Int(code)
+        // In a list; the sidebar's own arrows are its own.
+        guard player.video != nil else { return (bare || m == .shift) && !(NSApp.keyWindow?.firstResponder is NSTableView) && lib.walk(c, m == .shift) }
         // In the Shorts the arrows go from one to the next, as on the site.
         if bare, lib.reeling, c == 125 || c == 126 { if !again { lib.step(video: c == 125 ? 1 : -1) }; return true }
         if let s = Keys.shared.at(c, m) {
