@@ -51,7 +51,8 @@ enum Session {
     static func remove(_ p: Person) { kept.withLock { $0[p] = nil }; Safe.remove(p.id) }
     /// Cookies Google has renewed: the channels of one account share them, and by an old set the others would be signed out.
     static func renew(_ c: [String: String], _ p: Person) {
-        for q in Person.all where q == p || read(q)?["__Secure-3PAPISID"] == c["__Secure-3PAPISID"] { try? write(c, q) }
+        let old = read(p)?["__Secure-3PAPISID"]          // by the one before: Google may renew this one too
+        for q in Person.all where q == p || (old != nil && read(q)?["__Secure-3PAPISID"] == old) { try? write(c, q) }
     }
     static func write(_ c: [String: String], _ p: Person) throws { try Safe.write(JSONEncoder().encode(c), p.id); kept.withLock { $0[p] = c } }
 }

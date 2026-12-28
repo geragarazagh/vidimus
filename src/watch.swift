@@ -202,6 +202,8 @@ struct VideoBox: View {
     @State private var onBar = false        // the pointer rests on the controls
     @State private var menu = false         // the speeds are open
     @State private var stir = 0             // each move of the pointer
+    @State private var called = Date.distantPast      // a key has asked for the controls
+    @State private var away = false         // it is beside the picture, over the comments
     var body: some View {
         // On the whole screen the comments stand beside the picture, not over it, a quarter of the screen as at YouTube: a third was too wide.
         GeometryReader { g in
@@ -213,7 +215,7 @@ struct VideoBox: View {
         }.background(.black).clipShape(RoundedRectangle(cornerRadius: lib.whole ? 0 : 12, style: .continuous))
     }
     private var film: some View {
-        let shown = !player.advert && (awake || held || menu || (onBar && !lib.whole) || player.fresh || player.ended)
+        let shown = !player.advert && (awake || held || menu || (onBar && !lib.whole) || player.fresh || player.ended || (player.wants && !player.playing && !player.waiting))          // the last: stopped by the Mac's sleep
         return GeometryReader { g in
             ZStack {
                 Color.black
@@ -245,13 +247,13 @@ struct VideoBox: View {
             .translationTask(player.lacking) { s in nonisolated(unsafe) let s = s; try? await s.prepareTranslation(); player.fetched() }
             .coordinateSpace(.named("film"))
             .animation(Motion.over, value: shown).animation(Motion.over, value: player.fresh).animation(Motion.over, value: player.gap != nil && (shown || player.offers) || player.undoes != nil)
-            .onContinuousHover { if case .active = $0 { awake = true; stir += 1 } else { awake = false } }
+            .onContinuousHover { if case .active = $0 { awake = true; stir += 1; away = false } else { away = true; if called < .now - 1 { awake = false } } }          // the layout of the whole screen sends a parting of its own, late
             .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in menu = true }
             .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in menu = false; awake = true; stir += 1 }
             .onChange(of: shown) { if !shown { onBar = false } }
             // The controls go away three seconds after the pointer has stopped, paused too (one stops to look at the picture), and on the whole screen the pointer with them.
-            .onChange(of: player.called) { awake = true; stir += 1 }.onChange(of: player.wants) { if !player.wants { awake = true; stir += 1 } }
-            .task(id: stir) { try? await Task.sleep(for: .seconds(Motion.controls)); if !Task.isCancelled { awake = false; if lib.whole, !player.fresh, !player.ended, !held, !menu { NSCursor.setHiddenUntilMouseMoves(true) } } }
+            .onChange(of: player.called) { called = .now; awake = true; stir += 1 }.onChange(of: player.wants) { if !player.wants { awake = true; stir += 1 } }
+            .task(id: stir) { try? await Task.sleep(for: .seconds(Motion.controls)); if !Task.isCancelled { awake = false; if lib.whole, !player.fresh, !player.ended, !held, !menu, !away { NSCursor.setHiddenUntilMouseMoves(true) } } }
         }
     }
 }
@@ -641,7 +643,8 @@ struct WatchView: View {
     private var facts: String { w.page.map { [$0.views, $0.date, $0.ago].filter { !$0.isEmpty }.joined(separator: "  ") } ?? "" }
     /// With the like just given, where YouTube tells the number whole.
     private func likes(_ on: Bool) -> String? {
-        guard let p = w.page, !p.likes.isEmpty else { return nil }
+        guard let p = w.page else { return "" }          // its place is kept, so that the row does not move when it comes
+        guard !p.likes.isEmpty else { return nil }
         guard let n = Int(p.likes.replacing(",", with: "")), let was = p.liked, was != on else { return p.likes }
         return max(0, n + (on ? 1 : -1)).formatted(.number.locale(Locale(identifier: "en_US")))
     }

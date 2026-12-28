@@ -76,6 +76,8 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     func toggle(_ v: Video) { if let k = way(v.id) { if under[k]?.fault == nil { cancel(k) } else { again(k) } } else { want([v]) } }
     func want(_ l: [Video], _ w: Want = Want()) {
         for (n, v) in l.enumerated().reversed() where !v.live {
+            // What was watched of it changes from day to day and is no part of a file.
+            var v = v; v.seen = nil; v.from = nil
             var w = w; if w.folder != nil { w.number = n + 1 }; let k = w.key(v.id)
             // What stopped by a fault gives way to what is asked for now. The whole film in another quality takes the place of the one that is here;
             // anything else that is here already is only shown.
@@ -115,7 +117,13 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
                     guard let g = try? await a.loadMediaSelectionGroup(for: c) else { return [] }
                     return g.options.compactMap { $0.extendedLanguageTag.map(Tongue.base) }.filter { $0 != "und" }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
                 }
-                let h = await tongues(.audible), w = await tongues(.legible)
+                // With one sound alone there is no group to choose from; the track itself tells its language.
+                var h = await tongues(.audible)
+                if h.isEmpty, let t = try? await a.loadTracks(withMediaType: .audio).first {
+                    var l = try? await t.load(.extendedLanguageTag); if l == nil { l = try? await t.load(.languageCode) }
+                    if let l, l != "und" { h = [Tongue.base(l)] }
+                }
+                let w = await tongues(.legible)
                 if let i = saved.firstIndex(where: { $0.id == s.id && $0.file == s.file }) { saved[i].sounds = h; saved[i].words = w }
             }
             write()

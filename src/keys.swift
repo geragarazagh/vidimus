@@ -174,6 +174,8 @@ extension Player {
         case .small: shrink(); case .show: called += 1
         case .next, .previous, .chapter, .unchapter, .full: return false
         }
+        // Paused, the controls are away; what a key has done to the place or the sound is seen on them.
+        if !playing, s.act != .small { called += 1 }
         return true
     }
 }

@@ -4,6 +4,8 @@ import VideoToolbox
 // `vidimus-cli COMMAND` from a terminal talks to the running app; with no words the app opens. (Finder and Xcode add words of their own that start with a dash.)
 let words = Array(CommandLine.arguments.dropFirst())
 if let w = words.first, !w.hasPrefix("-NS"), !w.hasPrefix("-Apple"), !w.hasPrefix("-psn") { Control.ask(words) }
+// By its link and with no words, from a terminal: the commands, not a second copy of the app at work on the same files.
+if words.isEmpty, isatty(STDIN_FILENO) == 1, isatty(STDOUT_FILENO) == 1 { Control.ask(["help"]) }
 // VP9, YouTube's better picture, is decoded by the chip, but macOS gives it only to who asks.
 VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
 

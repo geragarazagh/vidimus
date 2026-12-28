@@ -71,6 +71,7 @@ import Observation
     /// YouTube's own page in the player's place, and that this video goes that way: a guest was not given it.
     @ObservationIgnored private var site: Site?
     @ObservationIgnored private(set) var bySite = false
+    @ObservationIgnored private var cause: Error?
     /// The accounts YouTube's own page may be opened under, the best first (library.swift, `lenders`).
     @ObservationIgnored var under: () -> [Person] = { Person.all }
     private var local: URL?
@@ -125,7 +126,7 @@ import Observation
         if video?.id == v.id, fault == nil { if let at { seek(at) }; return }
         leave(on: true); if lapsed { subtitles = true; lapsed = false }
         video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; free = at == nil; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
-        start(at: at ?? (remembers() ? Places.shared.lately(v.id) ? Places.shared[v.id] : v.from ?? Places.shared[v.id] : 0), fresh: false, play: false); mark(from: at)
+        start(at: at ?? (remembers() ? Self.unfinished(Places.shared.lately(v.id) ? Places.shared[v.id] : v.from ?? Places.shared[v.id], v) : 0), fresh: false, play: false); mark(from: at)
     }
     private func start(at: Double, fresh: Bool, play go: Bool) {
         guard let v = video else { return }
@@ -189,7 +190,7 @@ import Observation
         tell()
     }
     private func page(_ id: String, at: Double) async throws {
-        var last: Error = Fault.shut
+        var last = cause ?? Fault.shut          // with nobody to open it for, what the guest was told stays the reason
         for p in under() where Session.read(p) != nil {
             let r: Reel; do { r = try await YouTube.shared.known(id, p) } catch let e as Fault { if case .signedOut = e { last = e; continue }; throw e }
             guard let jar = await Jar.of(p) else { continue }
@@ -239,18 +240,23 @@ import Observation
     /// Whether a video left goes on from its place the next time: as at YouTube, only for an account whose watch history is on.
     @ObservationIgnored var remembers: () -> Bool = { false }
     /// How far it was watched, for the covers in the lists.
-    @ObservationIgnored var left: ((String, Double) -> Void)?
+    @ObservationIgnored var left: ((String, Double, Double) -> Void)?
     @ObservationIgnored private var free = false        // opened with no place asked for
+    /// At its very end it was seen to the end, and begins anew.
+    private static func unfinished(_ at: Double, _ v: Video) -> Double { seconds(v.length).map { at > Double($0) - 5 } == true ? 0 : at }
     /// YouTube says it was left there on another device; not once it has been touched here.
     func aim(_ s: Double) {
-        guard fresh, free, !live, s > 5, let v = video, !Places.shared.lately(v.id), abs(place.seconds - s) > 3 else { return }
+        // Begun a moment ago and not yet moved by hand counts as untouched: the answer may come after Play.
+        guard free, fresh || place.seconds < 10, !live, s > 5, let v = video, !Places.shared.lately(v.id), Self.unfinished(s, v) > 0 else { return }
+        // The last stretch before a quit is not told to YouTube, so a place kept here is only left for one a good way off.
+        guard abs(place.seconds - s) > (Places.shared[v.id] > 0 ? 60 : 3) else { return }
         place.seconds = s
         if let site { site.seek(s) } else if av != nil { target = s; if !seeking { jump() } }
     }
     func keep() {
         guard let v = video, !live, place.length > 0, remembers() else { return }
         let over = ended || place.seconds > place.length - 5, at = over ? 0 : place.seconds
-        Places.shared[v.id] = at; if !fresh { left?(v.id, over ? 1 : at / place.length) }
+        Places.shared[v.id] = at; if !fresh, over || at > 5 { left?(v.id, over ? 1 : at / place.length, at) }
     }
 
     // MARK: what happens by itself
@@ -298,7 +304,7 @@ import Observation
             var off = (e as NSError?)?.domain == NSURLErrorDomain && (e as NSError?)?.code != NSURLErrorUserAuthenticationRequired
             if case .offline? = e as? Fault { off = true }
             // What a guest is not given, YouTube's own page under a sign-in may still play.
-            if video != nil, !off, !bySite, Person.all.contains(where: { Session.read($0) != nil }) { bySite = true; tries = 0; start(at: place.seconds, fresh: false, play: wants); return }
+            if video != nil, !off, !bySite, Person.all.contains(where: { Session.read($0) != nil }) { bySite = true; cause = e; tries = 0; start(at: place.seconds, fresh: false, play: wants); return }
             if site != nil { drop() }; if small, av == nil { unshrink(); surface.show(nil) }
             barred = switch e as? Fault { case .refused, .shut: true; default: false }
             fault = off ? "No connection." : (e as? Fault)?.localizedDescription ?? "The video stopped."; waiting = false; playing = false; tell(); return
@@ -383,7 +389,7 @@ import Observation
     /// `byHand`: to a place pointed at; a sponsor there is not skipped by itself.
     func seek(_ s: Double, byHand: Bool = true) {
         guard video != nil, !(live && place.length == 0) else { return }
-        ended = false; begun()
+        ended = false; begun(); if byHand { free = false }
         // Until the length is known there is no end to stop at.
         let to = max(place.from, place.length > 0 ? min(s, max(place.from, place.length - (live ? 0 : 0.5))) : s)
         place.seconds = to; if byHand { spare(to) }; if let u = undoes, abs(to - u.to) > 0.5 { undoes = nil }

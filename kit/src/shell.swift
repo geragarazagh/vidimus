@@ -140,7 +140,8 @@ import SwiftUI
         NSApp.windowsMenu = bar.items.last?.submenu
         return bar
     }
-    var typing: Bool { (window?.firstResponder as? NSText)?.isEditable == true }
+    /// Or another window has the keyboard: Google's page, a file panel.
+    var typing: Bool { if let k = NSApp.keyWindow, Desk.shared.frame(k) == nil { return true }; return (window?.firstResponder as? NSText)?.isEditable == true }
     @objc func validateMenuItem(_ i: NSMenuItem) -> Bool {
         if let a = allows(i) { return a }
         return switch i.action {

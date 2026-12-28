@@ -51,7 +51,7 @@ struct Thumb: View {
     var body: some View {
         Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { Picture(video: video.id) }
             // How much of it was watched, as at YouTube.
-            .overlay(alignment: .bottom) { if let s = Store.shared.watched[video.id] ?? video.seen { ZStack(alignment: .leading) { Color.white.opacity(0.45); GeometryReader { g in red.frame(width: g.size.width * max(0.02, s)) } }.frame(height: 4).accessibilityHidden(true) } }
+            .overlay(alignment: .bottom) { if let s = video.seen { ZStack(alignment: .leading) { Color.white.opacity(0.45); GeometryReader { g in red.frame(width: g.size.width * max(0.02, s)) } }.frame(height: 4).accessibilityHidden(true) } }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(alignment: .bottomTrailing) {
                 if video.live || !video.length.isEmpty {
@@ -394,7 +394,7 @@ struct Listing: View {
             .scrollPosition($place).environment(\.room, room - 48).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
             .onChange(of: f.tab) { place.scrollTo(y: 0) }.onChange(of: f.sort) { place.scrollTo(y: 0) }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in lib.tops[screen] = y }
-            }.onAppear { lib.visible = [] }
+            }
         }
     }
     private var who: Person? { switch screen { case .list(let p, _), .part(let p, _): p; default: nil } }
@@ -483,6 +483,8 @@ struct Main: View {
         let at: Pick? = switch lib.screen { case .list, .downloads, .part: .screen(lib.screen); case .channel(let c): lib.follower(of: c).map { .followed($0, c) }; case .watch(_, let q?) where lib.reeling: .screen(q); default: nil }
         let sel = Binding<Pick?>(get: { at }, set: { p in
             guard p != at else { return }
+            // Chosen by the mouse the arrows go to the videos, not on through the sidebar.
+            if NSApp.currentEvent?.type == .leftMouseUp || NSApp.currentEvent?.type == .leftMouseDown { DispatchQueue.main.async { if lib.naming == nil { NSApp.keyWindow?.makeFirstResponder(nil) } } }
             switch p { case .screen(let s): lib.go(s); case .followed(let who, let c): if who != lib.active { lib.hand(to: who) }; lib.go(.channel(c)); case nil: break }
         })
         NavigationSplitView(columnVisibility: columns) {

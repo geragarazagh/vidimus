@@ -133,7 +133,7 @@ struct FileRow: View {
     @State private var over = false
     private var film: Bool { Shelf.shared.saved.first { $0.id == key }?.film == true }
     /// A part wears its own length on the cover.
-    private var cut: Video { var v = video; if let w = Shelf.shared.saved.first(where: { $0.id == key })?.want, let a = w.from, let b = w.to { v.length = clock(Int((b - a).rounded())) }; return v }
+    private var cut: Video { var v = video; v.seen = nil; if let w = Shelf.shared.saved.first(where: { $0.id == key })?.want, let a = w.from, let b = w.to { v.length = clock(Int((b - a).rounded())) }; return v }
     var body: some View {
         let s = Shelf.shared, u = s.file(key), under = s.under[key] != nil
         HStack(alignment: .top, spacing: 16) {

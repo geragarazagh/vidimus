@@ -59,7 +59,7 @@ struct Turning: ViewModifier { var icon: String, soft: Bool; func body(content: 
 struct Lit: ButtonStyle {
     var over: Bool
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.background { Circle().fill(.primary.opacity(c.isPressed ? 0.26 : over ? 0.13 : 0)).animation(c.isPressed ? nil : .easeOut(duration: 0.4), value: c.isPressed).animation(Motion.hover, value: over) }
+        c.label.background { Capsule().fill(.primary.opacity(c.isPressed ? 0.26 : over ? 0.13 : 0)).animation(c.isPressed ? nil : .easeOut(duration: 0.4), value: c.isPressed).animation(Motion.hover, value: over) }
     }
 }
 
@@ -118,7 +118,7 @@ struct Tool: View {
             HStack(spacing: 0) {
             Image(systemName: ticked ? "checkmark" : icon).modifier(Turning(icon: ticked ? "checkmark" : icon, soft: tick || busy != nil)).font(.system(size: z(16))).opacity(busy == true ? 0 : 1)
                 .foregroundStyle(on ? AnyShapeStyle(.tint) : over ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)).animation(Motion.hover, value: over).frame(width: z(34), height: z(34)).overlay { if busy == true { ProgressView().controlSize(.small).transition(.opacity) } }.animation(Motion.over, value: busy)
-            if let count { Text(count).font(.system(size: z(13)).monospacedDigit()).foregroundStyle(over ? .primary : .secondary).fixedSize().padding(.trailing, z(8)) }
+            if let count { Text(count).font(.system(size: z(13)).monospacedDigit()).foregroundStyle(over ? .primary : .secondary).fixedSize().frame(minWidth: z(30), alignment: .leading).padding(.trailing, z(8)) }
             }.contentShape(.rect)
         }
         .buttonStyle(Lit(over: over && busy != true)).hand().allowsHitTesting(busy != true).onHover { over = $0 }.help(name).accessibilityLabel(count.map { name + ", " + $0 } ?? name)
