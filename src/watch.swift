@@ -631,11 +631,13 @@ struct WatchView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { owner; Spacer(minLength: 12); buttons }
                 VStack(alignment: .leading, spacing: 10) { owner; buttons }
+                // The biggest letters in the smallest window: the buttons as big as fit, or they pushed the whole page off its left edge.
+                ForEach([0.85, 0.7, 0.55] as [CGFloat], id: \.self) { k in VStack(alignment: .leading, spacing: 10) { owner; buttons.environment(\.part, k) } }
             }.padding(.top, 10)
             if !w.text.isEmpty || !facts.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     // Its line is kept from the first, so the text does not move when the numbers come.
-                    if !facts.isEmpty || w.fault == nil { Words(text: facts.isEmpty ? " " : facts, size: z(13), weight: .semibold, lines: 1).accessibilityHidden(facts.isEmpty) }
+                    if !facts.isEmpty || w.fault == nil { Words(text: facts.isEmpty ? " " : facts, size: z(13), weight: .semibold, lines: 2).accessibilityHidden(facts.isEmpty) }
                     if !w.text.isEmpty { Telling(text: w.text) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).padding(.top, 14)
             }
@@ -679,6 +681,7 @@ struct WatchView: View {
 struct AddTool: View {
     @Here private var lib
     var video: Video
+    @Environment(\.part) private var part
     @State private var over = false
     @State private var there: Set<String> = []
     var body: some View {
@@ -688,7 +691,7 @@ struct AddTool: View {
                 ForEach(all) { d in Toggle(d.name, isOn: Binding(get: { there.contains(d.id) }, set: { on in if on { there.insert(d.id) } else { there.remove(d.id) }; Store.shared.set(.other(d.id), video, on, p) })) }
                 if !all.isEmpty { Divider() }
                 Button("New Playlist", systemImage: "plus") { lib.newDeck(with: [video]) }
-            } label: { Image(systemName: "text.badge.plus").font(.system(size: z(16))).foregroundStyle(over ? .primary : .secondary).frame(width: z(34), height: z(34)).contentShape(.rect) }
+            } label: { Image(systemName: "text.badge.plus").font(.system(size: z(16) * part)).foregroundStyle(over ? .primary : .secondary).frame(width: z(34) * part, height: z(34) * part).contentShape(.rect) }
                 .menuStyle(.button).buttonStyle(Lit(over: over)).menuIndicator(.hidden).fixedSize().hand().onHover { over = $0 }.help("Add to Playlist").accessibilityLabel("Add to Playlist")
                 // Which of them have it already YouTube tells for one video at a time.
                 .onChange(of: video.id + p.id) { there = [] }

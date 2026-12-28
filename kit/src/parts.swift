@@ -80,6 +80,8 @@ struct Lit: ButtonStyle {
 @MainActor func y(_ x: CGFloat) -> CGFloat { x * min(1.5, Scale.shared.k) }
 /// How big the player's own row of buttons is: the zoom, as far as all of them fit into the width there is.
 extension EnvironmentValues { @Entry var bar: CGFloat = 1 }
+/// How big a part of the window is against the zoom: a column too narrow for it takes less, one looked at from afar more. `Tool` and `Pill` go by it.
+extension EnvironmentValues { @Entry var part: CGFloat = 1 }
 @MainActor func fitting(_ width: CGFloat, _ need: CGFloat) -> CGFloat { min(Scale.shared.k, max(min(1, Scale.shared.k), width / need)) }
 
 /// An arrow; pressed, a ring that fills round a stop; stopped by a fault, the mark of it, and a press goes on; done, a tick.
@@ -110,15 +112,16 @@ struct Tool: View {
     var name: String, icon: String, on = false, tick = false, busy: Bool? = nil, count: String? = nil, act: () -> Bool         // count: how many, beside the sign; busy: a wheel in its place; nil: it is never so
     init(name: String, icon: String, on: Bool = false, busy: Bool? = nil, count: String? = nil, act: @escaping () -> Void) { self.name = name; self.icon = icon; self.on = on; self.busy = busy; self.count = count; self.act = { act(); return true } }
     init(name: String, icon: String, tick: Bool, act: @escaping () -> Bool) { self.name = name; self.icon = icon; self.tick = tick; self.act = act }
+    @Environment(\.part) private var part
     @State private var over = false
     @State private var done = 0
     @State private var ticked = false
     var body: some View {
         Button { if act(), tick { done += 1 } } label: {
             HStack(spacing: 0) {
-            Image(systemName: ticked ? "checkmark" : icon).modifier(Turning(icon: ticked ? "checkmark" : icon, soft: tick || busy != nil)).font(.system(size: z(16))).opacity(busy == true ? 0 : 1)
-                .foregroundStyle(on ? AnyShapeStyle(.tint) : over ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)).animation(Motion.hover, value: over).frame(width: z(34), height: z(34)).overlay { if busy == true { ProgressView().controlSize(.small).transition(.opacity) } }.animation(Motion.over, value: busy)
-            if let count { Text(count).font(.system(size: z(13)).monospacedDigit()).foregroundStyle(over ? .primary : .secondary).fixedSize().frame(minWidth: z(34), alignment: .leading).padding(.trailing, z(8)) }
+            Image(systemName: ticked ? "checkmark" : icon).modifier(Turning(icon: ticked ? "checkmark" : icon, soft: tick || busy != nil)).font(.system(size: z(16) * part)).opacity(busy == true ? 0 : 1)
+                .foregroundStyle(on ? AnyShapeStyle(.tint) : over ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)).animation(Motion.hover, value: over).frame(width: z(34) * part, height: z(34) * part).overlay { if busy == true { ProgressView().controlSize(.small).transition(.opacity) } }.animation(Motion.over, value: busy)
+            if let count { Text(count).font(.system(size: z(13) * part).monospacedDigit()).foregroundStyle(over ? .primary : .secondary).fixedSize().frame(minWidth: z(34), alignment: .leading).padding(.trailing, z(8)) }
             }.contentShape(.rect)
         }
         .buttonStyle(Lit(over: over && busy != true)).hand().allowsHitTesting(busy != true).onHover { over = $0 }.help(name).accessibilityLabel(count.map { $0.isEmpty ? name : name + ", " + $0 } ?? name)
@@ -178,9 +181,10 @@ struct Press<L: View>: View {
 /// The system's own bordered button keeps its size whatever the zoom.
 struct Pill: View {
     var name: String, icon: String? = nil, glass = false         // glass: it stands on a photo
+    @Environment(\.part) private var part
     @State private var over = false
     var body: some View {
-        HStack(spacing: 6) { if let icon { Image(systemName: icon) }; if !name.isEmpty { Text(name).lineLimit(1).fixedSize() } }.font(.system(size: z(13), weight: .medium)).padding(.horizontal, z(14)).frame(height: z(30))
+        HStack(spacing: 6) { if let icon { Image(systemName: icon) }; if !name.isEmpty { Text(name).lineLimit(1).fixedSize() } }.font(.system(size: z(13) * part, weight: .medium)).padding(.horizontal, z(14) * part).frame(height: z(30) * part)
             .background { if !glass { Capsule().fill(.quaternary.opacity(over ? 1 : 0.6)) } }.glassEffect(glass ? .regular.interactive() : .identity, in: Capsule()).contentShape(Capsule()).onHover { over = $0 }.animation(Motion.hover, value: over)
     }
 }

@@ -28,6 +28,7 @@ import Observation
     var guest: (at: Int, name: String)?             // a tab of another window held over this strip: a place is made for it
     @ObservationIgnored var strip = (x: CGFloat(0), wide: CGFloat(0), off: CGFloat(0))      // where in the window the strip stands
     @ObservationIgnored weak var lib: Library!      // whose going about it is; it says so itself
+    @ObservationIgnored fileprivate(set) var returning = false      // while `shown` runs: the screen is come back to, by Back or Forward, not opened
     init(_ s: Screen) { let l = Leaf(s); leaf = l; leaves = [l] }
     /// A window that begins with these tabs.
     init(_ l: [Leaf], front: Leaf) { leaves = l; leaf = front }
@@ -41,8 +42,9 @@ import Observation
     func put(_ s: Screen, afresh: Bool = false) { if afresh { leaf.ahead = [] }; leaf.screen = s; opened = 0; typing = nil; lib.shown(s) }
     /// The same in a tab behind, which stays there: nothing is told to the window.
     func put(_ s: Screen, behind t: Leaf) { t.ahead = []; t.screen = s }
-    func goBack() { guard let s = leaf.back.popLast() else { return }; leaf.ahead.append(leaf.screen); put(s) }
-    func goForward() { guard let s = leaf.ahead.popLast() else { return }; leaf.back.append(leaf.screen); put(s) }
+    func goBack() { guard let s = leaf.back.popLast() else { return }; leaf.ahead.append(leaf.screen); again(s) }
+    func goForward() { guard let s = leaf.ahead.popLast() else { return }; leaf.back.append(leaf.screen); again(s) }
+    private func again(_ s: Screen) { returning = true; put(s); returning = false }
     /// A screen is no more, or is now another one: in every tab and every way back. The front one is then shown anew by who called.
     func change(_ f: (Screen) -> Screen?, or home: Screen) {
         for l in leaves + Self.closed.flatMap({ g in switch g { case .tab(let l, _, _): [l]; case .window(let l, _): l } }) {
@@ -147,12 +149,15 @@ import Observation
     func point(_ p: Pointed, _ on: Bool) { if on { pointed = p } else if pointed == p { pointed = nil } }
     func middle(_ p: Pointed) { switch p { case .screen(let s, let n), .thing(let s, let n): aside(s, name: n); case .tab(let i): if let t = leaves.first(where: { ObjectIdentifier($0) == i }) { shut(t) } } }
 
+    /// By place, not by what the pointer meets: buttons that lie over such a view are not inside it.
+    private static func sideways(_ v: NSView, _ p: NSPoint) -> Bool { (v as? Sideways)?.sideways == true && v.convert(v.bounds, to: nil).contains(p) || v.subviews.contains { !$0.isHidden && sideways($0, p) } }
     /// Two fingers left and right, the system's own «Swipe between pages», with its switch in System Settings respected.
     func swiped(_ e: NSEvent, in w: NSWindow) -> Bool {
         guard e.phase == .began, abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY), NSEvent.isSwipeTrackingFromScrollEventsEnabled else { return false }
         let back = !leaf.back.isEmpty, on = !leaf.ahead.isEmpty; guard back || on else { return false }
         // What scrolls sideways itself (the tabs, a channel's links) keeps the movement.
         var v = w.contentView?.hitTest(e.locationInWindow)
+        if let c = w.contentView, Self.sideways(c, e.locationInWindow) { return false }
         while let x = v { if let s = x as? NSScrollView, let d = s.documentView, d.frame.width > s.contentView.bounds.width + 1 { return false }; v = x.superview }
         e.trackSwipeEvent(options: .lockDirection, dampenAmountThresholdMin: on ? -1 : 0, max: back ? 1 : 0) { [weak self] amount, phase, done, _ in
             MainActor.assumeIsolated {
@@ -164,6 +169,9 @@ import Observation
         return true
     }
 }
+
+/// A view that is no list and still takes two fingers sideways itself: a photo post in Ridemus.
+@MainActor protocol Sideways: NSView { var sideways: Bool { get } }
 
 /// The names the windows use.
 extension Library {

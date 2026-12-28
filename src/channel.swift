@@ -5,25 +5,32 @@ import SwiftUI
 struct ChannelHead: View {
     @Here private var lib
     var c: Channel, about: About?, follow: Follow?
+    @State private var wide: CGFloat = 0
     var body: some View {
+        // Big letters in a small window: beside the face stands the name alone, the rest goes under both.
+        let narrow = wide > 0 && wide < z(480)
         VStack(alignment: .leading, spacing: 14) {
             // 2560 by 423: the strip of the banner YouTube's own site shows; the whole of it is behind the click.
             if let b = c.banner { Press(name: "Banner") { lib.look(b, "\(c.name) banner") } label: { Color.clear.aspectRatio(2560 / 423, contentMode: .fit).overlay { Picture(wide: b) }.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) } }
             HStack(alignment: .top, spacing: 18) {
-                Press(name: "Avatar") { if let a = c.art { lib.look(a, c.name) } } label: { Face(url: c.art, side: 96) }
+                Press(name: "Avatar") { if let a = c.art { lib.look(a, c.name) } } label: { Face(url: c.art, side: narrow ? 56 : 96) }
                 VStack(alignment: .leading, spacing: 5) {
                     Words(text: c.name, size: z(24), weight: .bold, lines: 1)
-                    Words(text: ([c.handle, c.subs] + (about?.facts ?? [])).filter { !$0.isEmpty }.joined(separator: "  "), size: z(13), tint: .secondaryLabelColor, lines: 2)
-                    if !c.text.isEmpty { Telling(text: c.text, tint: .secondaryLabelColor).padding(.top, 3) }
-                    // The links come a moment after the rest; their line is there from the start, so nothing below moves.
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 16) { ForEach(about?.links ?? [], id: \.self) { l in Link(l.name.isEmpty ? l.shown : l.name, destination: l.url).foregroundStyle(red).help(l.shown).hand().contextMenu { Button("Copy Link", systemImage: "link") { clip(l.url.absoluteString) } } } }.font(.system(size: z(13), weight: .medium))
-                    }.scrollIndicators(.never).frame(height: z(22))
+                    Words(text: ([c.handle, c.subs] + (about?.facts ?? [])).filter { !$0.isEmpty }.joined(separator: "  "), size: z(13), tint: .secondaryLabelColor, lines: narrow ? 3 : 2)
+                    if !narrow { told }
                 }
-                Spacer(minLength: 0)
-                Subscribe(id: c.id, name: c.name, art: c.art, f: follow)
+                if !narrow { Spacer(minLength: 0); subscribe }
             }
-        }.modifier(Links())
+            if narrow { subscribe; VStack(alignment: .leading, spacing: 5) { told } }
+        }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }.modifier(Links())
+    }
+    private var subscribe: some View { Subscribe(id: c.id, name: c.name, art: c.art, f: follow) }
+    @ViewBuilder private var told: some View {
+        if !c.text.isEmpty { Telling(text: c.text, tint: .secondaryLabelColor).padding(.top, 3) }
+        // The links come a moment after the rest; their line is there from the start, so nothing below moves.
+        ScrollView(.horizontal) {
+            HStack(spacing: 16) { ForEach(about?.links ?? [], id: \.self) { l in Link(l.name.isEmpty ? l.shown : l.name, destination: l.url).foregroundStyle(red).help(l.shown).hand().contextMenu { Button("Copy Link", systemImage: "link") { clip(l.url.absoluteString) } } } }.font(.system(size: z(13), weight: .medium))
+        }.scrollIndicators(.never).frame(height: z(22))
     }
 }
 

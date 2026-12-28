@@ -171,7 +171,8 @@ import WebKit
         NSApp.orderFrontStandardAboutPanel(options: [.credits: t])
     }
     /// An empty sheet goes with the window.
-    @objc func closeTab() { if !window.isKeyWindow { NSApp.keyWindow?.performClose(nil) } else if lib.nav.canShut(lib.leaf), !lib.isWhole { lib.shut(lib.leaf) } else { window.performClose(nil) } }
+    /// On the whole screen ⌘W leaves the whole screen: it went on to the window, and with the only window the app quit (2026-12-28).
+    @objc func closeTab() { if window.isKeyWindow, lib.isWhole { lib.leaveWhole() } else if !window.isKeyWindow { NSApp.keyWindow?.performClose(nil) } else if lib.nav.canShut(lib.leaf) { lib.shut(lib.leaf) } else { window.performClose(nil) } }
     @objc func closeOthers() { lib.nav.shut(besides: lib.leaf) }
     @objc func newTab() { lib.nav.new() }
     @objc func newWindow() { Desk.shared.open(Nav(lib.fresh), like: lib).lib.askSearch += 1 }

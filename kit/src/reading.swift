@@ -45,6 +45,7 @@ struct Words: NSViewRepresentable {
     var text: String, size: CGFloat, weight = NSFont.Weight.regular, tint = NSColor.labelColor
     var lines = 0                           // 0: all of them
     var lead: CGFloat? = nil                // the height of a line, where it is not the font's own
+    @MainActor static var ink = NSColor.systemRed      // of a link: red in Vidimus and Canticum; an app may say another
 
     final class Read: NSTextView, NSTextViewDelegate {
         func textView(_: NSTextView, clickedOnLink l: Any, at _: Int) -> Bool {
@@ -106,7 +107,7 @@ struct Words: NSViewRepresentable {
     func makeNSView(context: Context) -> Read {
         let v = Read(usingTextLayoutManager: false)
         v.isEditable = false; v.drawsBackground = false; v.textContainerInset = .zero; v.textContainer?.lineFragmentPadding = 0; v.textContainer?.lineBreakMode = .byTruncatingTail
-        v.isVerticallyResizable = false; v.writingToolsBehavior = .none; v.delegate = v; v.linkTextAttributes = [.foregroundColor: NSColor.systemRed, .cursor: NSCursor.pointingHand]
+        v.isVerticallyResizable = false; v.writingToolsBehavior = .none; v.delegate = v; v.linkTextAttributes = [.foregroundColor: Self.ink, .cursor: NSCursor.pointingHand]
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return v
     }

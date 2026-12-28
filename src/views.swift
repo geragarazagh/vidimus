@@ -182,11 +182,12 @@ struct ChannelName: View {
 /// here it shows.
 struct DownloadTool: View {
     @Here private var lib
+    @Environment(\.part) private var part
     var video: Video
     @State private var over = false
     var body: some View {
         let s = Shelf.shared, state = s.state(video.id), n = KeepSign.name(state)
-        Button { if let u = s.file(video.id), s.way(video.id) == nil { NSWorkspace.shared.activateFileViewerSelecting([u]) } else if state == .no { DownloadWindow.show(Ordering([video]), lib) } else { s.toggle(video) } } label: { KeepSign(state: state).foregroundStyle(over ? .primary : .secondary).frame(width: z(34), height: z(34)).contentShape(.rect) }
+        Button { if let u = s.file(video.id), s.way(video.id) == nil { NSWorkspace.shared.activateFileViewerSelecting([u]) } else if state == .no { DownloadWindow.show(Ordering([video]), lib) } else { s.toggle(video) } } label: { KeepSign(state: state).foregroundStyle(over ? .primary : .secondary).scaleEffect(part).frame(width: z(34) * part, height: z(34) * part).contentShape(.rect) }
             .buttonStyle(Lit(over: over)).hand().onHover { over = $0 }.help(n).accessibilityLabel(n)
     }
 }
