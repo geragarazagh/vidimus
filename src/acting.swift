@@ -178,6 +178,12 @@ extension Library {
     func send(away v: Video, _ how: Store.Away) {
         if case .part(let p, _) = screen { store.send(away: v, how, in: screen, p) }
     }
+    /// A notification pressed: YouTube is told it was read, and what it is about opens; what this app has no page for
+    /// opens in the browser.
+    func read(_ n: News, aside: Bool = false) {
+        if case .part(let p, .notifications) = screen { store.read(n, p) }
+        if let u = n.url, !(aside ? arrive(u, behind: true) : open(u)) { NSWorkspace.shared.open(u) }
+    }
     /// What a video can be taken out of here: Watch Later, Liked, the downloads; one press of Undo brings all of them
     /// back. YouTube has no way back into the history, so there several are asked about.
     func canRemove(_ l: [Video]) -> Bool {

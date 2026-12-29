@@ -177,7 +177,7 @@ extension Library {
             return
         }
         switch s {
-        case .list, .part(_, .history), .part(_, .playlists): load(s)
+        case .list, .part(_, .history), .part(_, .notifications), .part(_, .playlists): load(s)
         default: if feed(s).read < .now - 300 { load(s) }
         }
     }

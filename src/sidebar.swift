@@ -13,6 +13,7 @@ extension Part {
         case .home: "house"
         case .shorts: "bolt"
         case .history: "clock.arrow.circlepath"
+        case .notifications: "bell"
         case .subscriptions: "play.square.stack"
         case .playlists: "list.and.film"
         }
@@ -32,7 +33,7 @@ struct Spot: Identifiable {
                 Spot(id: Key.key(p, .later), name: "Watch Later", icon: "clock", to: .list(p, .later)),
                 Spot(id: Key.key(p, .liked), name: "Liked", icon: "hand.thumbsup", to: .list(p, .liked)),
             ]
-            + part(.history, h.history) + part(.subscriptions, !h.follows.isEmpty)
+            + part(.history, h.history) + part(.notifications, h.bell != nil) + part(.subscriptions, !h.follows.isEmpty)
             + part(.playlists, !h.decks.isEmpty || Library.front.naming == Key.new(p))
     }
 }
@@ -95,6 +96,10 @@ struct Sidebar: View {
                     }
                 case .part(_, .history):
                     SideRow(name: r.name, icon: r.icon, to: r.to, key: r.id) { PastMenu(p: p) }.tag(Pick.screen(r.to))
+                case .part(_, .notifications):
+                    let n = h.bell ?? 0
+                    SideRow(name: r.name, icon: r.icon, to: r.to, key: r.id, count: n > 0 ? Text("\(n)") : nil).tag(
+                        Pick.screen(r.to))
                 case .list(_, .later):
                     SideRow(name: r.name, icon: r.icon, to: r.to, key: r.id, count: count).takes { lib.later($0, p) }
                         .tag(Pick.screen(r.to))

@@ -673,10 +673,12 @@ struct CommentView: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Text(c.replies == 1 ? "1 reply" : "\(c.replies) replies")
-                                if w.asking.contains(c.id), w.answers[c.id] == nil {
+                                if w.asking.contains(c.id), w.answers[c.id] == nil || w.answers[c.id] == c.tail {
                                     ProgressView().controlSize(.mini)
                                 } else {
-                                    Image(systemName: w.answers[c.id] == nil ? "chevron.down" : "chevron.up")
+                                    Image(
+                                        systemName: w.answers[c.id] == nil || w.teased.contains(c.id)
+                                            ? "chevron.down" : "chevron.up")
                                 }
                             }
                         }.buttonStyle(.plain).hand()
@@ -691,6 +693,11 @@ struct CommentView: View {
                 }
             }
             Spacer(minLength: 0)
+        }
+        .background {
+            if c.linked == true {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.tint.opacity(0.14)).padding(-8)
+            }
         }
         // The Mac's own translator; a language it has yet to fetch it asks about by itself.
         .translationTask(turning) { s in
@@ -1222,34 +1229,44 @@ struct WatchView: View {
             let high =
                 whole ? g.size.height : max(120, min(most * 9 / 16, g.size.height - min(z(212), g.size.height * 0.45)))
             let wide = whole ? g.size.width : max(high * 16 / 9, min(most, z(640)))
-            ScrollView {
-                HStack(alignment: .top, spacing: gap) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        VideoBox(w: w).frame(width: wide, height: high)
-                        if !whole {
-                            about.modifier(Links())
-                            if under, listed || chat || w.marking {
-                                panels(chat, min(high, z(66) * 5 + z(48) + 8), gap).padding(.top, 14)
+            ScrollViewReader { page in
+                ScrollView {
+                    HStack(alignment: .top, spacing: gap) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            VideoBox(w: w).frame(width: wide, height: high)
+                            if !whole {
+                                about.modifier(Links())
+                                // Under the text the picture is no measure: with big letters in a small window it is a
+                                // stamp, and the panel showed one row. A strip of the page is left to scroll it by.
+                                if under, listed || chat || w.marking {
+                                    panels(chat, min(max(high, g.size.height * 0.8), z(66) * 5 + z(48) + 8), gap)
+                                        .padding(
+                                            .top, 14)
+                                }
+                                discussion.modifier(Links())
+                                if under, offers { Offers(w: w).padding(.top, 14) }
                             }
-                            discussion.modifier(Links())
-                            if under, offers { Offers(w: w).padding(.top, 14) }
+                        }.frame(width: wide)
+                        if beside, !under {
+                            VStack(spacing: gap) {
+                                if listed || chat || w.marking { panels(chat, high, gap) }
+                                if offers { Offers(w: w) }
+                            }.frame(width: side)
                         }
-                    }.frame(width: wide)
-                    if beside, !under {
-                        VStack(spacing: gap) {
-                            if listed || chat || w.marking { panels(chat, high, gap) }
-                            if offers { Offers(w: w) }
-                        }.frame(width: side)
-                    }
-                }.padding(whole ? 0 : gap).frame(maxWidth: .infinity)
+                    }.padding(whole ? 0 : gap).frame(maxWidth: .infinity)
+                }
+                .scrollDisabled(whole).scrollIndicators(whole ? .never : .automatic).scrollPosition($place)
+                .onScrollGeometryChange(for: Near.self) {
+                    Near(
+                        near: $0.contentSize.height - $0.visibleRect.maxY < 1200, high: $0.contentSize.height.rounded())
+                } action: { _, n in
+                    if n.near, !whole, w.fault == nil { w.more() }
+                }
+                .onChange(of: whole) { place.scrollTo(edge: .top) }
+                .onChange(of: w.led, initial: true) {
+                    if w.led > 0, !whole { withAnimation(Motion.move) { page.scrollTo("comments", anchor: .top) } }
+                }
             }
-            .scrollDisabled(whole).scrollIndicators(whole ? .never : .automatic).scrollPosition($place)
-            .onScrollGeometryChange(for: Near.self) {
-                Near(near: $0.contentSize.height - $0.visibleRect.maxY < 1200, high: $0.contentSize.height.rounded())
-            } action: { _, n in
-                if n.near, !whole, w.fault == nil { w.more() }
-            }
-            .onChange(of: whole) { place.scrollTo(edge: .top) }
         }
         .ignoresSafeArea(edges: whole ? .all : [])
     }
@@ -1300,7 +1317,7 @@ struct WatchView: View {
         if !(w.video.title.isEmpty && w.page == nil && lib.player.fault != nil),
             w.page.map({ $0.chat == nil || $0.replay }) ?? !(lib.player.reel?.live ?? w.video.live)
         {
-            Discussion(w: w).padding(.top, 20).padding(.bottom, 8)
+            Discussion(w: w).id("comments").padding(.top, 20).padding(.bottom, 8)
         }
     }
     @ViewBuilder private var about: some View {

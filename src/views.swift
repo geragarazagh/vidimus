@@ -614,6 +614,56 @@ struct PostRow: View {
     }
 }
 
+/// A notification, as the site's bell shows it: whose it is, the words, when, and the video it is about.
+struct NewsRow: View {
+    @Here private var lib
+    var n: News
+    @Environment(\.room) private var room
+    @State private var over = false
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Circle().fill(n.fresh ? red : .clear).frame(width: z(8), height: z(8)).padding(.top, z(16))
+                .accessibilityHidden(true)
+            Face(url: n.art, side: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                if !n.title.isEmpty { Text(n.title).font(.system(size: z(14), weight: .semibold)).lineLimit(2) }
+                Text(n.text).font(.system(size: z(14))).lineLimit(4)
+                Text(n.when).font(.system(size: z(12))).foregroundStyle(.secondary).lineLimit(1)
+            }.multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if let p = n.picture, room > z(420) {
+                Picture(wide: p).frame(width: z(128), height: z(72)).clipShape(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .padding(10).background(
+            over ? AnyShapeStyle(.quaternary.opacity(0.55)) : AnyShapeStyle(.clear),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        ).contentShape(.rect).hand()
+        .contextMenu {
+            Button("Open", systemImage: "arrow.right.circle") { lib.read(n) }
+            Button("Open in New Tab", systemImage: "plus.square.on.square") { lib.read(n, aside: true) }
+            if let u = n.url {
+                Divider()
+                LinkItems(address: u.absoluteString)
+            }
+            if case .part(let p, _) = lib.screen, !n.steps.isEmpty {
+                Divider()
+                ForEach(n.steps, id: \.self) { s in
+                    Button(s.name, systemImage: s.stops ? "bell.slash" : "eye.slash") {
+                        Store.shared.take(s, of: n, p)
+                    }
+                }
+            }
+        }
+        .onTapGesture { lib.read(n, aside: NSEvent.modifierFlags.contains(.command)) }
+        .onHover { on in withAnimation(Motion.hover) { over = on } }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityValue(
+            n.fresh ? "New" : ""
+        ).accessibilityAction { lib.read(n) }
+    }
+}
+
 struct ChannelRow: View {
     @Here private var lib
     var channel: Channel
@@ -694,7 +744,11 @@ struct Listing: View {
             } else if lib.sifting != nil, f.next != nil {
                 Wait().onAppear { lib.more() }
             } else {
-                Blank(icon: lib.sifting == nil ? "play.rectangle" : "magnifyingglass", name: "No Videos")
+                if case .part(_, .notifications) = screen {
+                    Blank(icon: "bell", name: "No Notifications")
+                } else {
+                    Blank(icon: lib.sifting == nil ? "play.rectangle" : "magnifyingglass", name: "No Videos")
+                }
             }
         } else {
             // Not `scrollTargetLayout`, by which a position can go to a row too: with it a list opened 90 pt lower than
@@ -725,6 +779,7 @@ struct Listing: View {
                                 case .channel(let c): ChannelRow(channel: c)
                                 case .deck(let d): DeckRow(d: d)
                                 case .post(let p): PostRow(p: p)
+                                case .news(let n): NewsRow(n: n).transition(.opacity)
                                 case .file(let k, let v): FileRow(key: k, video: v).transition(.opacity)
                                 case .day(let d):
                                     Text(d).font(.system(size: z(15), weight: .semibold)).padding(.horizontal, 10)
@@ -822,19 +877,40 @@ struct Shelves: View {
                     Label(q, systemImage: "xmark.circle.fill").lineLimit(1)
                 }.buttonStyle(.bordered).help("Show All")
             } else {
-                if f.tabs.count > 1 {
-                    Picker("", selection: Binding(get: { f.tab }, set: { lib.tab($0) })) {
-                        ForEach(Tab.allCases.filter(f.tabs.contains), id: \.self) { Text($0.name).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-                Spacer(minLength: 0)
-                let s = ["Latest", "Popular", "Oldest"].filter { f.sorts[$0] != nil }
-                if s.count > 1 {
-                    Picker("Sort", selection: Binding(get: { f.sort }, set: { lib.sort($0) })) {
-                        ForEach(s, id: \.self) { Text($0 == "Latest" ? "Newest" : $0) }
-                    }.pickerStyle(.menu).labelsHidden().tint(.primary).fixedSize()
+                // As big as fits: one line, two, then in the system's smaller sizes. A row wider than the page pushed the
+                // whole window's page off its left edge.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        shelves
+                        Spacer(minLength: 0)
+                        order
+                    }
+                    both
+                    both.controlSize(.large)
+                    both.controlSize(.regular)
                 }
             }
+        }
+    }
+    private var both: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            shelves
+            order
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    @ViewBuilder private var shelves: some View {
+        if f.tabs.count > 1 {
+            Picker("", selection: Binding(get: { f.tab }, set: { lib.tab($0) })) {
+                ForEach(Tab.allCases.filter(f.tabs.contains), id: \.self) { Text($0.name).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+    }
+    @ViewBuilder private var order: some View {
+        let s = ["Latest", "Popular", "Oldest"].filter { f.sorts[$0] != nil }
+        if s.count > 1 {
+            Picker("Sort", selection: Binding(get: { f.sort }, set: { lib.sort($0) })) {
+                ForEach(s, id: \.self) { Text($0 == "Latest" ? "Newest" : $0) }
+            }.pickerStyle(.menu).labelsHidden().tint(.primary).fixedSize()
         }
     }
 }
@@ -964,6 +1040,8 @@ struct Main: View {
                     Button("Refresh", systemImage: "arrow.clockwise") { lib.refresh(asked: true) }
                 }
             }
+            // The system's own switches and buttons among big letters: they know three sizes and no zoom.
+            .controlSize(Scale.shared.k >= 1.75 ? .extraLarge : Scale.shared.k >= 1.25 ? .large : .regular)
             // a small sign in the middle would hold the tabs in the middle too
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(Where(searching: $searching))

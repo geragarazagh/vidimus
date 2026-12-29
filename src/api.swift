@@ -14,6 +14,7 @@ struct Video: Codable, Hashable, Identifiable, Sendable {
     var face: String? = nil  // the channel's, where the list brings it
     // how much of it was watched, 0 to 1, and where it was left: told only to an account whose history is on
     var seen: Double? = nil, from: Double? = nil
+    var said: String? = nil  // the comment a link into it leads to
     var link: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }
 }
 struct Channel: Codable, Hashable, Identifiable, Sendable {
@@ -35,11 +36,19 @@ struct Post: Hashable, Identifiable, Sendable {
     var id: String, author: String, channelID: String?, art: String?, text: String, when: String, likes: String,
         pictures: [String] = [], choices: [String] = [], video: Video? = nil
 }
+/// A notification: what YouTube tells an account of the channels it follows, of answers to its comments.
+struct News: Hashable, Identifiable, Sendable {
+    /// Something its own menu offers, in YouTube's words: to hide it, to have no more of that kind.
+    struct Step: Hashable, Sendable { var name: String, hides: Bool, stops: Bool, end: String, body: [String: String] }
+    var id: String, title: String, text: String, when: String, art: String?, picture: String?, fresh: Bool
+    var url: URL?, read: Step?, steps: [Step] = []
+}
 enum Item: Hashable, Identifiable, Sendable {
     case video(Video)
     case channel(Channel)
     case deck(Deck)
     case post(Post)
+    case news(News)
     case day(String)  // day: a heading between the days of the history
     case file(String, Video)  // something of a video on the disk that is not the whole film, by its key (shelf.swift)
     var id: String {
@@ -48,6 +57,7 @@ enum Item: Hashable, Identifiable, Sendable {
         case .channel(let c): c.id
         case .deck(let d): d.id
         case .post(let p): p.id
+        case .news(let n): n.id
         case .day(let d): "day " + d
         case .file(let k, _): k
         }
@@ -95,12 +105,12 @@ struct Rows: Sendable {
 
 /// The screens an account has besides its lists.
 enum Part: String, Codable, Hashable, Sendable, CaseIterable {
-    case home, shorts, history, subscriptions, playlists
+    case home, shorts, history, notifications, subscriptions, playlists
     var name: String { rawValue.capitalized }
     fileprivate var page: String {
         switch self {
         case .home: "FEwhat_to_watch"
-        case .shorts: ""
+        case .shorts, .notifications: ""
         case .history: "FEhistory"
         case .subscriptions: "FEsubscriptions"
         case .playlists: "FEplaylist_aggregation"
@@ -115,6 +125,7 @@ struct Has: Codable, Hashable, Sendable {
     var home = false, shorts = false, history = false
     var records = false  // the watch history is on: YouTube is to be told what is watched
     var follows: [Channel] = [], decks: [Deck] = []
+    var bell: Int? = nil  // how many notifications have not been seen; nil: there are none at all
 }
 /// How an account stands to a channel. The bell: YouTube's three states, each with its key.
 struct Follow: Hashable, Sendable {
@@ -225,6 +236,8 @@ struct Comment: Codable, Hashable, Identifiable, Sendable {
     var own = false, pinned = false, loved: String? = nil
     /// Written in none of the preferred languages, and the Mac can put it into one of them.
     var turn: Turn? = nil
+    /// The link that opened the video leads to this one; `tail`: to an answer under it, which came with it.
+    var linked: Bool? = nil, tail: [Comment]? = nil
     struct Turn: Codable, Hashable, Sendable { var from: String, to: String }
 }
 struct Comments: Sendable {
@@ -456,8 +469,14 @@ actor YouTube: Wire {
         guard l.count > 20, let top = l.dropFirst(l.count / 20).max(), let low = l.min(), top > low else { return [] }
         return l.map { 0.12 + 0.88 * min(1, max(0, ($0 - low) / (top - low))) }
     }
-    func page(_ id: String, who: Person?) async throws -> Page {
-        let j = try await ask("next", ["videoId": id], who: who)
+    /// `said`: a comment to stand first among the comments; its number is written as the site writes it.
+    func page(_ id: String, said: String? = nil, who: Person?) async throws -> Page {
+        var body: [String: Any] = ["videoId": id]
+        if let said, said.utf8.count < 128 {
+            body["params"] = (Data([0x7A, UInt8(said.utf8.count)]) + Data(said.utf8)).base64EncodedString()
+                .replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "%3D")
+        }
+        let j = try await ask("next", body, who: who)
         let main = j.first("videoPrimaryInfoRenderer")
         let owner = j.first("videoOwnerRenderer")
         // a video that is gone has none either; the player says so, and this is not shown then
@@ -665,6 +684,34 @@ actor YouTube: Wire {
         }
         var list: [Comment] = []
         var next: String?
+        func made(_ view: J, _ thread: J) -> Comment? {
+            guard let k = view["commentKey"].string, let c = facts[k], let id = c["properties"]["commentId"].string
+            else { return nil }
+            let tool = view["toolbarSurfaceKey"].string.flatMap { tools[$0] }
+            let menu = tool?["menuCommand"].first("menuRenderer")
+            func key(_ n: String) -> String? {
+                tool?[n]["innertubeCommand"]["performCommentActionEndpoint"]["action"].string
+            }
+            return Comment(
+                id: id, author: c["author"]["displayName"].text, channelID: c["author"]["channelId"].string,
+                art: c["author"]["avatarThumbnailUrl"].string, text: c["properties"]["content"].text,
+                when: c["properties"]["publishedTime"].text,
+                likes: c["toolbar"]["likeCountNotliked"].text.trimmingCharacters(in: .whitespaces),
+                replies: Int(c["toolbar"]["replyCount"].text) ?? 0,
+                more: thread["replies"].all("continuationCommand").first?["token"].string,
+                answer: tool?.all("createReplyParams").first?.string,
+                liked: view["toolbarStateKey"].string.flatMap { states[$0] } == "TOOLBAR_LIKE_STATE_LIKED",
+                likesWith: c["toolbar"]["likeCountLiked"].text.trimmingCharacters(in: .whitespaces),
+                like: key("likeCommand"), unlike: key("unlikeCommand"),
+                change: menu?.first("updateCommentParams").string ?? menu?.first("updateReplyParams").string,
+                deep: menu?.first("updateReplyParams").there == true,
+                drop: menu?["items"].array.first { $0.first("iconType").string == "DELETE" }?.first(
+                    "performCommentActionEndpoint")["action"].string,
+                own: c["author"]["isCreator"].v as? Bool == true, pinned: view["pinnedText"].there,
+                loved: view["toolbarStateKey"].string.map(hearts.contains) == true
+                    ? c["toolbar"]["heartActiveTooltip"].string ?? "❤" : nil,
+                linked: view["linkedCommentText"].there ? true : nil)
+        }
         for i in (j["onResponseReceivedEndpoints"].array + j["onResponseReceivedActions"].array).flatMap({
             ($0["appendContinuationItemsAction"].there
                 ? $0["appendContinuationItemsAction"] : $0["reloadContinuationItemsCommand"])["continuationItems"].array
@@ -676,32 +723,12 @@ actor YouTube: Wire {
             let thread = i["commentThreadRenderer"]
             let row = (thread.there ? thread : i)["commentViewModel"]
             let view = row["commentViewModel"].there ? row["commentViewModel"] : row
-            guard let k = view["commentKey"].string, let c = facts[k], let id = c["properties"]["commentId"].string
-            else { continue }
-            let tool = view["toolbarSurfaceKey"].string.flatMap { tools[$0] }
-            let menu = tool?["menuCommand"].first("menuRenderer")
-            func key(_ n: String) -> String? {
-                tool?[n]["innertubeCommand"]["performCommentActionEndpoint"]["action"].string
-            }
-            list.append(
-                Comment(
-                    id: id, author: c["author"]["displayName"].text, channelID: c["author"]["channelId"].string,
-                    art: c["author"]["avatarThumbnailUrl"].string, text: c["properties"]["content"].text,
-                    when: c["properties"]["publishedTime"].text,
-                    likes: c["toolbar"]["likeCountNotliked"].text.trimmingCharacters(in: .whitespaces),
-                    replies: Int(c["toolbar"]["replyCount"].text) ?? 0,
-                    more: thread["replies"].all("continuationCommand").first?["token"].string,
-                    answer: tool?.all("createReplyParams").first?.string,
-                    liked: view["toolbarStateKey"].string.flatMap { states[$0] } == "TOOLBAR_LIKE_STATE_LIKED",
-                    likesWith: c["toolbar"]["likeCountLiked"].text.trimmingCharacters(in: .whitespaces),
-                    like: key("likeCommand"), unlike: key("unlikeCommand"),
-                    change: menu?.first("updateCommentParams").string ?? menu?.first("updateReplyParams").string,
-                    deep: menu?.first("updateReplyParams").there == true,
-                    drop: menu?["items"].array.first { $0.first("iconType").string == "DELETE" }?.first(
-                        "performCommentActionEndpoint")["action"].string,
-                    own: c["author"]["isCreator"].v as? Bool == true, pinned: view["pinnedText"].there,
-                    loved: view["toolbarStateKey"].string.map(hearts.contains) == true
-                        ? c["toolbar"]["heartActiveTooltip"].string ?? "❤" : nil))
+            guard var c = made(view, thread) else { continue }
+            let tail = thread["replies"]["commentRepliesRenderer"]["teaserContents"].array.compactMap {
+                made($0["commentViewModel"], J(nil))
+            }.filter { $0.linked == true }
+            if !tail.isEmpty { c.tail = tail }
+            list.append(c)
         }
         let tongues = turning ? list.map { Interpreter.spoken($0.text) } : []
         var ways: [String: Comment.Turn] = [:]
@@ -893,6 +920,7 @@ actor YouTube: Wire {
             } ?? ["browseId": id, "params": tab.key], who: who)
     }
     func part(_ p: Part, who: Person, next: String? = nil) async throws -> Rows {
+        if p == .notifications { return try await news(who, next: next) }
         let body = next.map { ["continuation": $0] } ?? ["browseId": p.page]
         guard p == .playlists else {
             return try await rows("browse", body, who: who, steady: p != .home, days: p == .history)
@@ -902,6 +930,77 @@ actor YouTube: Wire {
         r.items.removeAll { ["WL", "LL"].contains($0.id) }
         return r
     }
+
+    // MARK: notifications
+
+    /// What the bell of the site holds. The first page asked for, YouTube counts all of them as seen, on the phone too.
+    private func news(_ who: Person, next: String? = nil) async throws -> Rows {
+        let j = try await ask(
+            "notification/get_notification_menu",
+            ["notificationsMenuRequestType": "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"].merging(
+                next.map { ["ctoken": $0] } ?? [:]
+            ) { a, _ in a }, who: who)
+        guard j["actions"].there else { throw Fault.odd() }
+        var r = Rows()
+        let shelves = j.all("multiPageMenuNotificationSectionRenderer")
+        for s in shelves {
+            let all = s["items"].array.compactMap { Self.news($0["notificationRenderer"]) }
+            let name = s["title"].text
+            if !name.isEmpty, !all.isEmpty { r.items.append(.day(name)) }
+            r.items += all.map(Item.news)
+        }
+        if shelves.isEmpty { r.items = j.all("notificationRenderer").compactMap(Self.news).map(Item.news) }
+        r.next = j.first("getNotificationMenuEndpoint")["ctoken"].string
+        return r
+    }
+    private static func news(_ n: J) -> News? {
+        guard let id = n["notificationId"].string, case let text = n["shortMessage"].text, !text.isEmpty else {
+            return nil
+        }
+        let to = n["navigationEndpoint"]
+        // An answer to a comment the site opens within its own menu; here it is the video with that comment first.
+        let c = to["getCommentsFromInboxCommand"]
+        let link =
+            c["videoId"].string.map { "/watch?v=" + $0 } ?? c["postId"].string.map { "/post/" + $0 + "?" }
+            ?? to["commandMetadata"]["webCommandMetadata"]["url"].string
+        let said = c["linkedCommentId"].string.map { "&lc=" + $0 } ?? ""
+        return News(
+            id: id, title: n["title"].text, text: text,
+            when: [n["footer"].text, n["sentTimeText"].text].filter { !$0.isEmpty }.joined(separator: "  "),
+            art: art(n["thumbnail"]), picture: art(n["videoThumbnail"]), fresh: n["read"].v as? Bool != true,
+            url: link.flatMap { URL(string: $0 + said, relativeTo: URL(string: www))?.absoluteURL },
+            read: step(n["recordClickEndpoint"], "", icon: ""),
+            steps: n["contextualMenu"].all("menuServiceItemRenderer").compactMap {
+                step($0["serviceEndpoint"], $0["text"].text, icon: $0["icon"]["iconType"].string ?? "")
+            })
+    }
+    private static func step(_ e: J, _ name: String, icon: String) -> News.Step? {
+        let stop = e["notificationOptOutEndpoint"]
+        let hides = e.first("hideEnclosingAction").there || icon == "HIDE"
+        if let k = stop["serializedOptOut"].string {
+            var b = ["serializedOptOut": k]
+            b["serializedRecordInteractionsRequest"] = stop["serializedRecordInteractionsRequest"].string
+            return .init(name: name, hides: hides, stops: true, end: "notification/opt_out", body: b)
+        }
+        guard let k = e["recordNotificationInteractionsEndpoint"]["serializedInteractionsRequest"].string else {
+            return nil
+        }
+        return .init(
+            name: name, hides: hides, stops: false, end: "notification/record_interactions",
+            body: ["serializedRecordNotificationInteractionsRequest": k])
+    }
+    func take(_ s: News.Step, who: Person) async throws {
+        _ = try await ask(s.end, s.body, who: who, change: true)
+    }
+    /// How many are new; nil: there are none at all, old ones either. The list itself is asked for only when nothing
+    /// in it is new, for the asking makes everything seen.
+    private func bell(_ who: Person, was: Int?) async throws -> Int? {
+        let j = try await ask("notification/get_unseen_count", [:], who: who)
+        guard let n = j.first("updateNotificationsUnseenCountAction")["unseenCount"].number else { throw Fault.odd() }
+        if n > 0 || was != nil { return Int(n) }
+        return try await news(who).items.isEmpty ? nil : 0
+    }
+
     /// The Shorts one after another, as YouTube deals them out; empty for an account whose watch history is off.
     func shorts(who: Person?, next: String? = nil) async throws -> Rows {
         var r = Rows()
@@ -935,6 +1034,7 @@ actor YouTube: Wire {
         async let home = tried { try await self.ask("browse", ["browseId": Part.home.page], who: who) }
         async let past = tried { try await self.ask("browse", ["browseId": Part.history.page], who: who) }
         async let decks = tried { try await self.part(.playlists, who: who) }
+        async let bell = tried { () -> [Int?] in [try await self.bell(who, was: was.bell)] }
         async let guide = tried { try await self.ask("guide", [:], who: who) }
         async let reel = tried {
             try await self.ask(
@@ -963,6 +1063,7 @@ actor YouTube: Wire {
         } else {
             whole = false
         }
+        if let b = try await bell { h.bell = b[0] } else { whole = false }
         guard let g = try await guide else { return (h, false) }
         h.follows = g.all("guideSubscriptionsSectionRenderer").flatMap { $0.all("guideEntryRenderer") }.compactMap {
             e in

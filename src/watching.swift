@@ -14,6 +14,8 @@ import SwiftUI
     private(set) var fault: String?
     private(set) var answers: [String: [Comment]] = [:]
     private(set) var asking: Set<String> = []
+    /// Of these comments only the answer a link led to is shown.
+    private(set) var teased: Set<String> = []
     var liked: Bool?
     var disliked: Bool?
     private(set) var offered: [Video] = []  // what YouTube recommends beside it, with the titles as everywhere here
@@ -90,9 +92,18 @@ import SwiftUI
     var canWrite: Bool { who != nil && (write != nil || answering != nil) }
     private(set) var ready = false  // the first page of comments is here
 
+    /// The comment the link leads to; `led` counts up when the page is to go down to it.
+    private(set) var aimed: String?
+    private(set) var led = 0
+    func lead(to c: String) {
+        aimed = c
+        works.append(Task { await read() })
+    }
+
     let player: Player
     let talk: Talk
     init(_ v: Video, who: Person?, _ player: Player) {
+        aimed = v.said
         talk = Talk(v.id, player)
         video = v
         self.who = who
@@ -215,10 +226,10 @@ import SwiftUI
             let p: Page
             loading = true
             fault = nil
-            do { p = try await YouTube.shared.page(video.id, who: who) } catch Fault.signedOut(let w) {
+            do { p = try await YouTube.shared.page(video.id, said: aimed, who: who) } catch Fault.signedOut(let w) {
                 Store.shared.lost(w)
                 who = nil
-                p = try await YouTube.shared.page(video.id, who: nil)
+                p = try await YouTube.shared.page(video.id, said: aimed, who: nil)
             }
             guard !Task.isCancelled else { return }
             page = p
@@ -239,6 +250,10 @@ import SwiftUI
                 return
             }
             await fill(c, fresh: true)
+            if aimed != nil, comments.contains(where: { $0.linked == true || $0.tail != nil }) {
+                chatting = false
+                led += 1
+            }
             // nobody has written under the record: what is there is the chat
             if p.replay, ready, comments.isEmpty { chatting = true }
         } catch {
@@ -301,6 +316,13 @@ import SwiftUI
             if let order { sort = order }
             if fresh {
                 comments = c.list
+                teased = []
+                for x in c.list {
+                    if let t = x.tail {
+                        answers[x.id] = t
+                        teased.insert(x.id)
+                    }
+                }
                 count = c.count
                 if !c.sorts.isEmpty { sorts = c.sorts }
                 write = c.write ?? write
@@ -387,7 +409,8 @@ import SwiftUI
         works.append(Task { await fill(t, fresh: true, order: n) })
     }
     func unfold(_ c: Comment) {
-        if answers[c.id] != nil {
+        // One answer came with the link: the first press brings the rest of them.
+        if teased.remove(c.id) == nil, answers[c.id] != nil {
             withAnimation(Motion.move) { answers[c.id] = nil }
             return
         }

@@ -382,6 +382,31 @@ extension Store {
             }
         ) { try await YouTube.shared.tell(key, who: p) }
     }
+    func read(_ n: News, _ p: Person) {
+        guard n.fresh, let s = n.read else { return }
+        let f = feed(.part(p, .notifications))
+        if let i = f.items.firstIndex(where: { $0.id == n.id }) {
+            var n = n
+            n.fresh = false
+            f.items[i] = .news(n)
+        }
+        // Not told to anybody if it does not get through: it stands there as new again the next time.
+        Task { try? await YouTube.shared.take(s, who: p) }
+    }
+    /// A line of a notification's own menu. One hidden goes at once, and comes back if YouTube does not take it.
+    func take(_ s: News.Step, of n: News, _ p: Person) {
+        let f = feed(.part(p, .notifications))
+        let at = f.items.firstIndex { $0.id == n.id }
+        if s.hides { withAnimation(Motion.move) { f.items.removeAll { $0.id == n.id } } }
+        change(
+            "The notification was not changed.", by: p,
+            back: {
+                if s.hides, let at, !f.items.contains(where: { $0.id == n.id }) {
+                    f.items.insert(.news(n), at: min(at, f.items.count))
+                }
+            }
+        ) { try await YouTube.shared.take(s, who: p) }
+    }
     func pastTurn(_ p: Person) {
         change("The watch history was not switched.", by: p) { [self] in
             guard let k = try await YouTube.shared.past(p).turn else { throw Fault.odd() }

@@ -79,8 +79,10 @@ extension Library {
             let l = value("list").flatMap { l in
                 mine(l) ?? (["PL", "UU", "FL", "OLAK"].contains { l.hasPrefix($0) } ? Screen.playlist(l) : nil)
             }
+            var v = Shelf.shared.saved.first { $0.id == id }?.video ?? Video(id: id, title: "")
+            v.said = value("lc")
             land(
-                .watch(Shelf.shared.saved.first { $0.id == id }?.video ?? Video(id: id, title: ""), from: l),
+                .watch(v, from: l),
                 at: (value("t") ?? value("start")).flatMap(Self.moment))
             return true
         }

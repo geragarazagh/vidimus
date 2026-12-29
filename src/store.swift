@@ -214,7 +214,9 @@ import SwiftUI
             case .list(let p, let l): return try await through(p, guest: false) { _ in try await y.list(l, who: p) }
             case .part(let p, .shorts): return try await through(p, guest: false) { _ in try await y.shorts(who: p) }
             case .part(let p, let part):
-                return try await through(p, guest: false) { _ in try await y.part(part, who: p) }
+                let r = try await through(p, guest: false) { _ in try await y.part(part, who: p) }
+                if part == .notifications { note(p) { $0.bell = r.items.isEmpty ? nil : 0 } }
+                return r
             case .playlist(let id): return try await y.list(.other(id), who: nil)
             case .search(let q):
                 let sieve = f.sieve

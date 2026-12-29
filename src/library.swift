@@ -151,6 +151,7 @@ indirect enum Screen: Codable, Hashable {
     func go(_ s: Screen, at: Double? = nil) {
         if case .watch(let v, _) = s, case .watch(let old, _) = screen, old.id == v.id {
             if let at { player.seek(at) }
+            if let c = v.said { watching?.lead(to: c) }
             return
         }
         leaf.own.at = at

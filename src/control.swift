@@ -8,7 +8,7 @@ import AppKit
           status                    what is shown and what plays, as JSON
           open LINK                 any YouTube link: a video, a stream, a channel, a playlist
           accounts                  the accounts signed in to: id, name, handle, what each has
-          later | liked | home | shorts | history | subscriptions | playlists  [ACCOUNT]       a screen of one account (its id, name or handle; none: the acting one)
+          later | liked | home | shorts | history | subscriptions | playlists | notifications  [ACCOUNT]       a screen of one account (its id, name or handle; none: the acting one)
           list NAME | tab NAME | filter NAME      one of the acting account's playlists; a shelf of the channel shown; a search filter, the same again takes it off
           find WORDS                in the list or channel shown; no words: all of it again
           search WORDS | channel LINK | downloads | settings [shortcuts] | back | forward | refresh
@@ -142,7 +142,8 @@ import AppKit
                 return
                     "\(c.id)\t\(c.name)\t\(c.handle)\t\(lib.signed.contains(Person(c.id)) ? "in" : "out")\thome \(h.home), shorts \(h.shorts), history \(h.history) (on \(h.records)), subscriptions \(h.follows.count), playlists \(h.decks.map(\.name).joined(separator: "; "))"
             }.joined(separator: "\n")
-        case "later", "liked", "home", "shorts", "history", "subscriptions", "playlists":
+        case "later", "liked", "home", "shorts", "history", "subscriptions", "playlists",
+            "notifications":
             guard let who = rest.isEmpty ? lib.active : Person.find(rest) else { return "!\(w[0]) ACCOUNT of accounts" }
             lib.go(
                 w[0] == "later"
@@ -182,6 +183,8 @@ import AppKit
                 case .deck(let d): "\(n + 1)\t\(d.id)\tplaylist\t\(d.name)\t\(d.count)\t\(d.info)"
                 case .post(let p):
                     "\(n + 1)\t\(p.id)\tpost\t\(p.text.prefix(80).replacing("\n", with: " "))\t\(p.when)\t\(p.likes)"
+                case .news(let x):
+                    "\(n + 1)\t\(x.id)\tnotification\(x.fresh ? " new" : "")\t\(x.text)\t\(x.when)\t\(x.url?.absoluteString ?? "")"
                 case .day(let d): "\(n + 1)\t\tday\t\(d)"
                 case .file(let k, let v): "\(n + 1)\t\(k)\tfile\t\(v.title)\t\(v.channel)"
                 }
@@ -194,6 +197,7 @@ import AppKit
             case .video(let v): lib.watch(v)
             case .channel(let c): lib.go(.channel(c.id))
             case .deck(let d): lib.go(lib.place(of: d))
+            case .news(let x): lib.read(x)
             default: return "!that row is not opened"
             }
         case "aside":
@@ -203,6 +207,7 @@ import AppKit
             case .video(let v): lib.aside(v)
             case .channel(let c): lib.aside(.channel(c.id), name: c.name)
             case .deck(let d): lib.aside(lib.place(of: d), name: d.name)
+            case .news(let x): lib.read(x, aside: true)
             default: return "!that row is not opened"
             }
         case "windows":
