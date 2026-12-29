@@ -49,12 +49,22 @@ import SwiftUI
         undo.levelsOfUndo = 100  // a closed tab is kept whole in it
     }
     func begin() {
+        pulse()
         Player.listen()
         // Nobody here keeps a history any more. (`has` empty: it is not known yet, or could not be read.)
         if !has.isEmpty, !has.values.contains(where: \.records) { Places.shared.clear() }
         signed.forEach {
             meet($0)
             survey($0)
+        }
+    }
+    /// An app left in front is told of nothing by coming back to it: asked as seldom as the site asks.
+    private func pulse() {
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(1800))
+                if NSApp.isActive { signed.forEach { survey($0, after: 1700) } }
+            }
         }
     }
     func close() {
@@ -89,6 +99,7 @@ import SwiftUI
     func survey(_ p: Person, after s: TimeInterval = 0) {
         guard signed.contains(p), surveyed[p] ?? .distantPast < .now - s else { return }
         surveyed[p] = .now
+        let began = Date.now
         Task {
             let h: (has: Has, whole: Bool)
             do { h = try await YouTube.shared.has(p, was: has[p] ?? Has()) } catch {
@@ -102,7 +113,13 @@ import SwiftUI
                 resurvey.insert(p)
                 return
             }
-            note(p) { $0 = h.has }
+            // The list of notifications read meanwhile knows better than the number asked for before it.
+            let seen = (feeds[.part(p, .notifications)]?.read ?? .distantPast) > began
+            note(p) { was in
+                let bell = was.bell
+                was = h.has
+                if seen { was.bell = bell }
+            }
             // Some of it did not come: asked again, ever more seldom.
             if h.whole {
                 gaps[p] = nil

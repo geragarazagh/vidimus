@@ -164,7 +164,12 @@ struct Root: View {
         Updates.appOpened()
         Shelf.shared.look()
         for l in Library.all {
-            if case .list = l.screen, let f = l.shown, f.read < .now - 60, !f.loading { l.refresh() }
+            let live =
+                switch l.screen {
+                case .list, .part(_, .notifications): true
+                default: false
+                }
+            if live, let f = l.shown, f.read < .now - 60, !f.loading { l.refresh() }
         }
         for p in lib.signed { Store.shared.survey(p, after: 1800) }
     }

@@ -730,16 +730,28 @@ actor YouTube: Wire {
             if !tail.isEmpty { c.tail = tail }
             list.append(c)
         }
-        let tongues = turning ? list.map { Interpreter.spoken($0.text) } : []
-        var ways: [String: Comment.Turn] = [:]
-        for l in Set(tongues.compactMap(\.self))
-        where !Choice.languages.contains(where: { Tongue.base($0) == Tongue.base(l) }) {
-            for to in Choice.languages where await Interpreter.knows(l, to) != nil {
-                ways[l] = Comment.Turn(from: l, to: to)
-                break
+        if turning {
+            // The answers that came with a link as well.
+            let all = list.flatMap { [$0] + ($0.tail ?? []) }
+            let tongues = Dictionary(all.map { ($0.id, Interpreter.spoken($0.text)) }) { a, _ in a }
+            var ways: [String: Comment.Turn] = [:]
+            for l in Set(tongues.values.compactMap(\.self))
+            where !Choice.languages.contains(where: { Tongue.base($0) == Tongue.base(l) }) {
+                for to in Choice.languages where await Interpreter.knows(l, to) != nil {
+                    ways[l] = Comment.Turn(from: l, to: to)
+                    break
+                }
+            }
+            func way(_ c: Comment) -> Comment.Turn? { (tongues[c.id] ?? nil).flatMap { ways[$0] } }
+            for i in list.indices {
+                list[i].turn = way(list[i])
+                list[i].tail = list[i].tail?.map {
+                    var c = $0
+                    c.turn = way(c)
+                    return c
+                }
             }
         }
-        for (i, l) in tongues.enumerated() { list[i].turn = l.flatMap { ways[$0] } }
         let head = j.first("commentsHeaderRenderer")
         let sorts = head["sortMenu"].first("subMenuItems").array.compactMap { s in
             s["serviceEndpoint"]["continuationCommand"]["token"].string.map { (name: s["title"].text, token: $0) }
@@ -950,7 +962,7 @@ actor YouTube: Wire {
             r.items += all.map(Item.news)
         }
         if shelves.isEmpty { r.items = j.all("notificationRenderer").compactMap(Self.news).map(Item.news) }
-        r.next = j.first("getNotificationMenuEndpoint")["ctoken"].string
+        r.next = j.all("getNotificationMenuEndpoint").compactMap { $0["ctoken"].string }.last
         return r
     }
     private static func news(_ n: J) -> News? {
@@ -975,14 +987,14 @@ actor YouTube: Wire {
             })
     }
     private static func step(_ e: J, _ name: String, icon: String) -> News.Step? {
-        let stop = e["notificationOptOutEndpoint"]
+        let stop = e.first("notificationOptOutEndpoint")  // at any depth: YouTube wraps commands in one another
         let hides = e.first("hideEnclosingAction").there || icon == "HIDE"
         if let k = stop["serializedOptOut"].string {
             var b = ["serializedOptOut": k]
             b["serializedRecordInteractionsRequest"] = stop["serializedRecordInteractionsRequest"].string
             return .init(name: name, hides: hides, stops: true, end: "notification/opt_out", body: b)
         }
-        guard let k = e["recordNotificationInteractionsEndpoint"]["serializedInteractionsRequest"].string else {
+        guard let k = e.first("recordNotificationInteractionsEndpoint")["serializedInteractionsRequest"].string else {
             return nil
         }
         return .init(

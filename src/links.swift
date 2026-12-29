@@ -67,6 +67,12 @@ extension Library {
         query = ""
         return true
     }
+    /// The video an address leads to, for what opens it in a tab behind.
+    static func film(_ u: URL) -> Screen? {
+        let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        guard u.path == "/watch", let id = q.first(where: { $0.name == "v" })?.value else { return nil }
+        return .watch(Video(id: id, title: "", said: q.first { $0.name == "lc" }?.value), from: nil)
+    }
     /// A link to YouTube, from Telegram or anywhere else.
     @discardableResult func open(_ u: URL) -> Bool {
         guard let host = u.host()?.replacing(#/^(www|m)\./#, with: "") else { return false }
@@ -135,7 +141,7 @@ extension Library {
     func visit(channel id: String, _ last: String?) {
 
         let f = feed(.channel(id))
-        let t: Tab? = last == "streams" ? .streams : last == "videos" ? .videos : nil
+        let t: Tab? = last == "community" ? .posts : last.flatMap(Tab.init)
         if let t, f.tab != t {
             f.tab = t
             f.items = []

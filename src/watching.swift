@@ -92,11 +92,13 @@ import SwiftUI
     var canWrite: Bool { who != nil && (write != nil || answering != nil) }
     private(set) var ready = false  // the first page of comments is here
 
-    /// The comment the link leads to; `led` counts up when the page is to go down to it.
+    /// The comment the link leads to; `due`: the page is still to go down to it, once for a link.
     private(set) var aimed: String?
-    private(set) var led = 0
+    var due = false
+    @ObservationIgnored private var led = false
     func lead(to c: String) {
         aimed = c
+        led = false
         works.append(Task { await read() })
     }
 
@@ -250,9 +252,10 @@ import SwiftUI
                 return
             }
             await fill(c, fresh: true)
-            if aimed != nil, comments.contains(where: { $0.linked == true || $0.tail != nil }) {
+            if aimed != nil, !led, comments.contains(where: { $0.linked == true || $0.tail != nil }) {
                 chatting = false
-                led += 1
+                led = true
+                due = true
             }
             // nobody has written under the record: what is there is the chat
             if p.replay, ready, comments.isEmpty { chatting = true }
@@ -316,6 +319,7 @@ import SwiftUI
             if let order { sort = order }
             if fresh {
                 comments = c.list
+                for id in teased { answers[id] = nil }
                 teased = []
                 for x in c.list {
                     if let t = x.tail {
@@ -376,7 +380,8 @@ import SwiftUI
         answers = answers.mapValues(bare)
         works.append(
             Task {
-                guard let n = try? await YouTube.shared.page(video.id, who: p), !Task.isCancelled, who == p else {
+                guard let n = try? await YouTube.shared.page(video.id, said: aimed, who: p), !Task.isCancelled, who == p
+                else {
                     return
                 }
                 liked = n.liked

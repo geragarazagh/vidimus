@@ -140,7 +140,7 @@ import AppKit
             return Store.shared.people.map { c in
                 let h = Store.shared.has[Person(c.id)] ?? Has()
                 return
-                    "\(c.id)\t\(c.name)\t\(c.handle)\t\(lib.signed.contains(Person(c.id)) ? "in" : "out")\thome \(h.home), shorts \(h.shorts), history \(h.history) (on \(h.records)), subscriptions \(h.follows.count), playlists \(h.decks.map(\.name).joined(separator: "; "))"
+                    "\(c.id)\t\(c.name)\t\(c.handle)\t\(lib.signed.contains(Person(c.id)) ? "in" : "out")\thome \(h.home), shorts \(h.shorts), history \(h.history) (on \(h.records)), subscriptions \(h.follows.count), playlists \(h.decks.map(\.name).joined(separator: "; ")), notifications \(h.bell.map { "\($0) new" } ?? "none")"
             }.joined(separator: "\n")
         case "later", "liked", "home", "shorts", "history", "subscriptions", "playlists",
             "notifications":

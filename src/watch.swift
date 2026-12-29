@@ -603,87 +603,97 @@ struct CommentView: View {
         HStack(alignment: .top, spacing: 10) {
             Face(url: c.art, side: (deep ? 22 : 28) * far)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(c.author).fontWeight(.semibold).foregroundStyle(
-                        c.own ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)
-                    ).lineLimit(1).pointerStyle(c.channelID == nil ? nil : .link).help(
-                        c.channelID == nil ? "" : "Go to Channel"
-                    ).contextMenu { if let i = c.channelID { PlaceMenu(to: .channel(i), name: c.author) } }.onTapGesture
-                    { if let i = c.channelID { lib.visit(i) } }.onHover {
-                        if let i = c.channelID { lib.nav.point(.screen(.channel(i), c.author), $0) }
-                    }
-                    .accessibilityLabel(c.own ? "\(c.author), the video’s author" : c.author)
-                    Text(c.when).foregroundStyle(.secondary).lineLimit(1)
-                    if c.pinned {
-                        Image(systemName: "pin.fill").foregroundStyle(.secondary).help("Pinned").accessibilityLabel(
-                            "Pinned")
-                    }
-                }.font(.system(size: z(11 * far)))
-                Folded(text: w.words(c), size: 13 * far)
-                HStack(spacing: 14) {
-                    if w.who != nil, c.like != nil {
-                        // The place to press is larger than the small sign, with nothing moved by it.
-                        Button {
-                            w.like(c)
-                        } label: {
-                            thumb.foregroundStyle(c.liked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).padding(6)
-                                .contentShape(.rect)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(c.author).fontWeight(.semibold).foregroundStyle(
+                            c.own ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)
+                        ).lineLimit(1).pointerStyle(c.channelID == nil ? nil : .link).help(
+                            c.channelID == nil ? "" : "Go to Channel"
+                        ).contextMenu { if let i = c.channelID { PlaceMenu(to: .channel(i), name: c.author) } }
+                            .onTapGesture { if let i = c.channelID { lib.visit(i) } }.onHover {
+                                if let i = c.channelID { lib.nav.point(.screen(.channel(i), c.author), $0) }
+                            }
+                            .accessibilityLabel(c.own ? "\(c.author), the video’s author" : c.author)
+                        Text(c.when).foregroundStyle(.secondary).lineLimit(1)
+                        if c.pinned {
+                            Image(systemName: "pin.fill").foregroundStyle(.secondary).help("Pinned").accessibilityLabel(
+                                "Pinned")
                         }
-                        .buttonStyle(.plain).hand().help(c.liked ? "Remove Like" : "Like").accessibilityLabel(
-                            c.liked ? "Remove Like" : "Like"
-                        ).padding(-6)
-                    } else if !count.isEmpty {
-                        thumb
-                    }
-                    if let h = c.loved {
-                        Image(systemName: "heart.fill").foregroundStyle(red).help(h).accessibilityLabel(h)
-                    }
-                    if w.who != nil, c.answer != nil {
-                        Button("Reply") {
-                            withAnimation(Motion.move) {
-                                if w.editing != nil { w.edit(nil) }
-                                w.answering = c
+                    }.font(.system(size: z(11 * far)))
+                    Folded(text: w.words(c), size: 13 * far)
+                    HStack(spacing: 14) {
+                        if w.who != nil, c.like != nil {
+                            // The place to press is larger than the small sign, with nothing moved by it.
+                            Button {
+                                w.like(c)
+                            } label: {
+                                thumb.foregroundStyle(c.liked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                                    .padding(6)
+                                    .contentShape(.rect)
                             }
-                        }.buttonStyle(.plain).hand()
-                    }
-                    if let t = c.turn {
-                        Button {
-                            if w.turned.remove(c.id) != nil { return }
-                            if w.said[c.id] != nil {
-                                w.turned.insert(c.id)
-                            } else if turning == nil {
-                                turning = .init(source: Interpreter.tongue(t.from), target: Interpreter.tongue(t.to))
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(w.turned.contains(c.id) ? "Show Original" : "Translate")
-                                if turning != nil { ProgressView().controlSize(.mini) }
-                            }
-                        }.buttonStyle(.plain).hand()
-                    }
-                    if c.change != nil { Button("Edit") { w.edit(c) }.buttonStyle(.plain).hand() }
-                    if c.drop != nil {
-                        Button("Delete") { asked = true }.buttonStyle(.plain).hand().confirmationDialog(
-                            "Delete the comment?", isPresented: $asked
-                        ) { Button("Delete", role: .destructive) { w.drop(c) } }
-                    }
-                    if c.replies > 0, c.more != nil {
-                        Button {
-                            w.unfold(c)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(c.replies == 1 ? "1 reply" : "\(c.replies) replies")
-                                if w.asking.contains(c.id), w.answers[c.id] == nil || w.answers[c.id] == c.tail {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Image(
-                                        systemName: w.answers[c.id] == nil || w.teased.contains(c.id)
-                                            ? "chevron.down" : "chevron.up")
+                            .buttonStyle(.plain).hand().help(c.liked ? "Remove Like" : "Like").accessibilityLabel(
+                                c.liked ? "Remove Like" : "Like"
+                            ).padding(-6)
+                        } else if !count.isEmpty {
+                            thumb
+                        }
+                        if let h = c.loved {
+                            Image(systemName: "heart.fill").foregroundStyle(red).help(h).accessibilityLabel(h)
+                        }
+                        if w.who != nil, c.answer != nil {
+                            Button("Reply") {
+                                withAnimation(Motion.move) {
+                                    if w.editing != nil { w.edit(nil) }
+                                    w.answering = c
                                 }
-                            }
-                        }.buttonStyle(.plain).hand()
+                            }.buttonStyle(.plain).hand()
+                        }
+                        if let t = c.turn {
+                            Button {
+                                if w.turned.remove(c.id) != nil { return }
+                                if w.said[c.id] != nil {
+                                    w.turned.insert(c.id)
+                                } else if turning == nil {
+                                    turning = .init(
+                                        source: Interpreter.tongue(t.from), target: Interpreter.tongue(t.to))
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(w.turned.contains(c.id) ? "Show Original" : "Translate")
+                                    if turning != nil { ProgressView().controlSize(.mini) }
+                                }
+                            }.buttonStyle(.plain).hand()
+                        }
+                        if c.change != nil { Button("Edit") { w.edit(c) }.buttonStyle(.plain).hand() }
+                        if c.drop != nil {
+                            Button("Delete") { asked = true }.buttonStyle(.plain).hand().confirmationDialog(
+                                "Delete the comment?", isPresented: $asked
+                            ) { Button("Delete", role: .destructive) { w.drop(c) } }
+                        }
+                        if c.replies > 0, c.more != nil {
+                            Button {
+                                w.unfold(c)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(c.replies == 1 ? "1 reply" : "\(c.replies) replies")
+                                    if w.asking.contains(c.id), w.answers[c.id] == nil || w.answers[c.id] == c.tail {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Image(
+                                            systemName: w.answers[c.id] == nil || w.teased.contains(c.id)
+                                                ? "chevron.down" : "chevron.up")
+                                    }
+                                }
+                            }.buttonStyle(.plain).hand()
+                        }
+                    }.font(.system(size: z(11 * far))).foregroundStyle(.secondary).padding(.top, 1)
+                }
+                // The one a link leads to; its answers are not it.
+                .frame(maxWidth: .infinity, alignment: .leading).background {
+                    if c.linked == true {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.tint.opacity(0.14)).padding(-6)
                     }
-                }.font(.system(size: z(11 * far))).foregroundStyle(.secondary).padding(.top, 1)
+                }
                 if flows, w.answering?.id == c.id || w.editing?.id == c.id {
                     Composer(w: w).padding(.top, 8).transition(.room)
                 }
@@ -693,11 +703,6 @@ struct CommentView: View {
                 }
             }
             Spacer(minLength: 0)
-        }
-        .background {
-            if c.linked == true {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.tint.opacity(0.14)).padding(-8)
-            }
         }
         // The Mac's own translator; a language it has yet to fetch it asks about by itself.
         .translationTask(turning) { s in
@@ -1239,9 +1244,14 @@ struct WatchView: View {
                                 // Under the text the picture is no measure: with big letters in a small window it is a
                                 // stamp, and the panel showed one row. A strip of the page is left to scroll it by.
                                 if under, listed || chat || w.marking {
-                                    panels(chat, min(max(high, g.size.height * 0.8), z(66) * 5 + z(48) + 8), gap)
-                                        .padding(
-                                            .top, 14)
+                                    panels(
+                                        chat,
+                                        min(
+                                            max(high, Scale.shared.k > 1.1 ? g.size.height * 0.8 : 0),
+                                            z(66) * 5 + z(48) + 8), gap
+                                    )
+                                    .padding(
+                                        .top, 14)
                                 }
                                 discussion.modifier(Links())
                                 if under, offers { Offers(w: w).padding(.top, 14) }
@@ -1263,8 +1273,11 @@ struct WatchView: View {
                     if n.near, !whole, w.fault == nil { w.more() }
                 }
                 .onChange(of: whole) { place.scrollTo(edge: .top) }
-                .onChange(of: w.led, initial: true) {
-                    if w.led > 0, !whole { withAnimation(Motion.move) { page.scrollTo("comments", anchor: .top) } }
+                .onChange(of: w.due, initial: true) {
+                    if w.due, !whole {
+                        w.due = false
+                        withAnimation(Motion.move) { page.scrollTo("comments", anchor: .top) }
+                    }
                 }
             }
         }

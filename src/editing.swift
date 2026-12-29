@@ -396,14 +396,31 @@ extension Store {
     /// A line of a notification's own menu. One hidden goes at once, and comes back if YouTube does not take it.
     func take(_ s: News.Step, of n: News, _ p: Person) {
         let f = feed(.part(p, .notifications))
-        let at = f.items.firstIndex { $0.id == n.id }
-        if s.hides { withAnimation(Motion.move) { f.items.removeAll { $0.id == n.id } } }
+        let old = f.items
+        withAnimation(Motion.move) {
+            if s.hides {
+                f.items.removeAll { $0.id == n.id }
+                // a heading with nothing left under it
+                f.items = f.items.enumerated().filter { i, x in
+                    if case .day = x, i + 1 == f.items.count { return false }
+                    if case .day = x, case .day = f.items[i + 1] { return false }
+                    return true
+                }.map(\.element)
+            } else {
+                // Asked for once, the line is no more in the menus: the channel's other notifications have it too.
+                f.items = f.items.map {
+                    guard case .news(var x) = $0 else { return $0 }
+                    x.steps.removeAll { $0.stops && $0.name == s.name }
+                    return .news(x)
+                }
+            }
+        }
+        if f.items.isEmpty, f.next == nil { note(p) { $0.bell = nil } }
         change(
             "The notification was not changed.", by: p,
             back: {
-                if s.hides, let at, !f.items.contains(where: { $0.id == n.id }) {
-                    f.items.insert(.news(n), at: min(at, f.items.count))
-                }
+                f.items = old
+                self.note(p) { $0.bell = $0.bell ?? 0 }
             }
         ) { try await YouTube.shared.take(s, who: p) }
     }

@@ -641,9 +641,9 @@ struct NewsRow: View {
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         ).contentShape(.rect).hand()
         .contextMenu {
-            Button("Open", systemImage: "arrow.right.circle") { lib.read(n) }
-            Button("Open in New Tab", systemImage: "plus.square.on.square") { lib.read(n, aside: true) }
             if let u = n.url {
+                Button("Open", systemImage: "arrow.right.circle") { lib.read(n) }
+                Button("Open in New Tab", systemImage: "plus.square.on.square") { lib.read(n, aside: true) }
                 Divider()
                 LinkItems(address: u.absoluteString)
             }
@@ -657,7 +657,10 @@ struct NewsRow: View {
             }
         }
         .onTapGesture { lib.read(n, aside: NSEvent.modifierFlags.contains(.command)) }
-        .onHover { on in withAnimation(Motion.hover) { over = on } }
+        .onHover { on in
+            withAnimation(Motion.hover) { over = on }
+            if let s = n.url.flatMap(Library.film) { lib.nav.point(.screen(s, n.text), on) }
+        }
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityValue(
             n.fresh ? "New" : ""
         ).accessibilityAction { lib.read(n) }
