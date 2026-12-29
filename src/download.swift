@@ -254,7 +254,8 @@ struct Ordering {
 struct Heights: View {
     var body: some View {
         Text("Best").tag(0)
-        ForEach([2160, 1440, 1080, 720, 480], id: \.self) { Text("\($0)p" as String).tag($0) }
+        // Above 1080 YouTube has nothing this Mac can keep unless its chip opens AV1.
+        ForEach((Fetch.modern ? [2160, 1440] : []) + [1080, 720, 480], id: \.self) { Text("\($0)p" as String).tag($0) }
     }
 }
 

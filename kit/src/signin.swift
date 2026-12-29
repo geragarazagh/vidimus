@@ -4,7 +4,9 @@ import WebKit
 @MainActor final class SignIn: NSObject, WKNavigationDelegate, NSWindowDelegate {
     static var open: SignIn?
     static let start = URL(
-        string: "https://accounts.google.com/ServiceLogin?service=youtube&hl=en&continue="
+        // Google's own page speaks the first language of the Mac.
+        string:
+            "https://accounts.google.com/ServiceLogin?service=youtube&hl=\(Locale.preferredLanguages.first ?? "en")&continue="
             + "https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F".addingPercentEncoding(
                 withAllowedCharacters: .alphanumerics)!)!
     private let web: WKWebView, window: NSWindow, who: Person?, done: ([Person]) -> Void

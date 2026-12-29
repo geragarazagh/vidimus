@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import SwiftUI
 import VideoToolbox
 
@@ -165,6 +166,7 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     private func drop(_ k: String) {
         under[k] = nil
         coming.removeAll { $0.id == k }
+        try? FileManager.default.removeItem(at: Self.half(k))
         keep()
     }
     /// Two at a time, the first asked for first.
@@ -233,18 +235,17 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
             write()
         }
     }
-    /// What a quit in the middle of a download left behind.
+    /// Where the bytes of a download lie until it is whole: after a broken line or a quit it goes on from them.
+    nonisolated static func half(_ k: String) -> URL {
+        let name = SHA256.hash(data: Data(k.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return Session.folder.appending(path: "Downloading/" + name)
+    }
+    /// Such bytes of what is no more on its way.
     static func sweep() {
-        let t = FileManager.default.temporaryDirectory
-        for f in (try? FileManager.default.contentsOfDirectory(atPath: t.path)) ?? [] where f.hasPrefix("vidimus-") {
-            // A day old: a second copy of the app may be at work on a fresh one.
-            let u = t.appending(path: f)
-            if let d = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date,
-                d < .now - 86400
-            {
-                try? FileManager.default.removeItem(at: u)
-            }
-        }
+        let here = Set(shared.coming.map { half($0.id).lastPathComponent })
+        let all = half("").deletingLastPathComponent()
+        for u in (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? []
+        where !here.contains(u.lastPathComponent) { try? FileManager.default.removeItem(at: u) }
     }
     /// Into the Trash, and Undo brings it back.
     func remove(_ id: String, _ undo: UndoManager) {
@@ -351,7 +352,6 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
                 }  // a line that hangs is no line
                 if off {
                     on = false
-                    under[k] = Pace()
                     rest()
                 } else {
                     under[k]?.fault = error.localizedDescription
@@ -473,9 +473,8 @@ struct Fetch: Sendable {
         // as YouTube rounds it
         if video.length.isEmpty { full.length = clock(Int((main.seconds > 0 ? main.seconds : long).rounded(.up))) }
 
-        let temp = FileManager.default.temporaryDirectory.appending(path: "vidimus-" + UUID().uuidString)
+        let temp = Shelf.half(want.key(id))
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: temp) }
         // The addresses open some four and a half seconds after they are given, the time of an advertisement (measured
         // 2026-12-27).
         try await Self.wait(main)
@@ -494,8 +493,9 @@ struct Fetch: Sendable {
         let count = Count(jobs.reduce(0) { $0 + $1.1.count }, told)
         var files: [Mux.Source] = []
         for (n, j) in jobs.enumerated() {
-            files.append(
-                .init(file: try await Self.pieces(j.0, j.1, temp.appending(path: "\(n).mp4"), count), base: j.2))
+            // Named by what they are: another quality asked for meanwhile, or a file YouTube has made anew, begins anew.
+            let name = "\(n) \(j.0.tag) \(j.0.size) \(j.1.lowerBound).mp4"
+            files.append(.init(file: try await Self.pieces(j.0, j.1, temp.appending(path: name), count), base: j.2))
         }
 
         var words: [Mux.Words] = []
@@ -525,6 +525,7 @@ struct Fetch: Sendable {
                 link: "https://www.youtube.com/watch?v=\(id)", cover: try? await cover(id, big: false)), from: from,
             to: to)
         let made = temp.appending(path: "made." + (picture == nil ? "m4a" : "mp4"))
+        try? FileManager.default.removeItem(at: made)
         try await mux.write(made)
         try Task.checkCancellation()
         let out = try free(place, name, picture == nil ? "m4a" : "mp4")
@@ -672,23 +673,33 @@ struct Fetch: Sendable {
             $0...min(bytes.upperBound, $0 + step) - 1
         }
         if bytes.lowerBound > 0 { all.insert(0...w.head - 1, at: 0) }
-        FileManager.default.createFile(atPath: out.path, contents: nil)
+        // Of a whole file what has come already stays, in whole pieces.
+        let had = bytes.lowerBound == 0 ? weigh(out) ?? 0 : 0
+        let skip = had == bytes.count ? all.count : min(had / step, all.count - 1)
+        if skip == 0 { FileManager.default.createFile(atPath: out.path, contents: nil) }
         let h = try FileHandle(forWritingTo: out)
         defer { try? h.close() }
+        let ready = min(skip * step, bytes.count)
+        try h.truncate(atOffset: UInt64(ready))
+        count.add(ready)
         try await withThrowingTaskGroup(of: (Int, Data).self) { g in
-            var asked = 0
-            var written = 0
+            var asked = skip
+            var written = skip
+            var under = 0
             var early: [Int: Data] = [:]
+            // Those that wait in memory for one that is late: sixteen at most, 64 MB.
             func ask() {
-                if asked < all.count {
+                while under < 6, asked < all.count, asked - written < 16 {
                     let i = asked
                     let r = all[i]
                     asked += 1
+                    under += 1
                     g.addTask { (i, try await piece(w.url, r)) }
                 }
             }
-            for _ in 0..<6 { ask() }
+            ask()
             while let (i, d) = try await g.next() {
+                under -= 1
                 count.add(d.count)
                 early[i] = d
                 while let d = early.removeValue(forKey: written) {
@@ -700,7 +711,7 @@ struct Fetch: Sendable {
         }
         return out
     }
-    /// A line that drops for some seconds does not cost the whole download.
+    /// A line that drops for some seconds is not told; a longer one ends the attempt, and the next goes on from here.
     private static func piece(_ u: URL, _ r: ClosedRange<Int>) async throws -> Data {
         for wait in [1.0, 3, 8] {
             do { return try await YouTube.shared.get(u, range: r) } catch is CancellationError {

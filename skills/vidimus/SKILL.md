@@ -50,4 +50,4 @@ vidimus-cli files                                                  # what is on 
 ## Limits
 
 - Google shuts out an address that searches as a guest some forty times in an hour. Do not search in a loop.
-- What changes the account (likes, playlists, comments) is done only when the user asked for it.
+- `undo`, `redo` and `notifications` (YouTube then counts all of them as seen) change the account: only when the user asked for it. Likes, playlists and comments have no command.

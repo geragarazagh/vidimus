@@ -740,7 +740,7 @@ struct Listing: View {
         } else if case .part(_, .shorts) = screen {
             // The first of them is on its way: the list itself is not shown.
             if let e = f.fault {
-                Broken(why: e.localizedDescription) {
+                Broken(why: e.localizedDescription, aged: Fault.isAged(e.localizedDescription)) {
                     lib.go(screen)
                     lib.shown(screen)
                 }
@@ -753,7 +753,7 @@ struct Listing: View {
             if f.loading {
                 Wait()
             } else if let e = f.fault {
-                Broken(why: e.localizedDescription) { lib.refresh() }
+                Broken(why: e.localizedDescription, aged: Fault.isAged(e.localizedDescription)) { lib.refresh() }
             } else if lib.sifting != nil, f.next != nil {
                 Wait().onAppear { lib.more() }
             } else {
@@ -778,7 +778,9 @@ struct Listing: View {
                         if f.loading {
                             ProgressView().controlSize(.small).padding(40)
                         } else if let e = f.fault {
-                            Broken(why: e.localizedDescription) { lib.refresh() }.padding(40)
+                            Broken(why: e.localizedDescription, aged: Fault.isAged(e.localizedDescription)) {
+                                lib.refresh()
+                            }.padding(40)
                         } else {
                             Blank(icon: "play.rectangle", name: "No Videos").padding(60)
                         }

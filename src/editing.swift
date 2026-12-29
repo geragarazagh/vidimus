@@ -225,20 +225,30 @@ extension Store {
         }
     }
     func ring(_ b: Follow.Bell, of id: String, _ p: Person) {
-        func put(_ f: Follow?) -> Follow? {
-            var f = f
-            if let n = f?.bells {
-                f?.bells = n.map {
-                    var x = $0
-                    x.on = x.name == b.name
-                    return x
+        let shown =
+            feeds[.channel(id)]?.follow
+            ?? tabs.lazy.filter { $0.own.watching?.who == p }.compactMap { $0.own.watching?.page }
+            .first { $0.channel?.id == id }?.follow
+        let old = shown?.bells.first(where: \.on)?.name
+        func set(_ name: String) {
+            func put(_ f: Follow?) -> Follow? {
+                var f = f
+                if let n = f?.bells {
+                    f?.bells = n.map {
+                        var x = $0
+                        x.on = x.name == name
+                        return x
+                    }
                 }
+                return f
             }
-            return f
+            feeds[.channel(id)]?.follow = put(feeds[.channel(id)]?.follow)
+            for t in tabs where t.own.watching?.who == p { t.own.watching?.rang(id, put) }
         }
-        feeds[.channel(id)]?.follow = put(feeds[.channel(id)]?.follow)
-        for t in tabs where t.own.watching?.who == p { t.own.watching?.rang(id, put) }
-        change("The bell of the channel was not changed.", by: p) { try await YouTube.shared.ring(b.key, who: p) }
+        set(b.name)
+        change("The bell of the channel was not changed.", by: p, back: { if let old { set(old) } }) {
+            try await YouTube.shared.ring(b.key, who: p)
+        }
     }
     func create(_ name: String, _ videos: [Video], _ p: Person) {
         change("The playlist “\(name)” was not made.", by: p) { [self] in

@@ -100,6 +100,7 @@ extension Library {
         t.own.player.nears = { [weak t] d in
             t.flatMap { t in Library.of(t)?.next(t, d) } != nil
         }
+        t.own.player.restored = { [weak t] in t?.own.watching?.again() }
         t.own.player.after = { [weak t] in
             if let t, Choice.onwards { Library.of(t)?.onwards(t, 1, play: true) }
         }

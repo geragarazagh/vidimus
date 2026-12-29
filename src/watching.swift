@@ -26,12 +26,15 @@ import SwiftUI
     /// A stream has its chat beside the video. Known from the first answer about the video, before its picture, so
     /// nothing moves later.
     var hasChat: Bool { page.map { $0.chat != nil } ?? player.reel.map { $0.live || $0.wasLive } ?? video.live }
-    var answering: Comment?
+    var answering: Comment? { didSet { if answering != nil { lost = false } } }
     /// The comments put into another language: the words, kept, and those that stand so now.
     var said: [String: String] = [:]
     var turned: Set<String> = []
     func words(_ c: Comment) -> String { turned.contains(c.id) ? said[c.id] ?? c.text : c.text }
     private(set) var editing: Comment?  // one's own, being written anew in the same field
+    /// The account was changed while an answer was written: its words stay, but are not sent until Reply is pressed
+    /// again, or they would stand as a comment of their own.
+    @ObservationIgnored private var lost = false
     func edit(_ c: Comment?) {
         if c != nil, editing == nil { before = (draft, answering) }
         withAnimation(Motion.move) {
@@ -73,10 +76,12 @@ import SwiftUI
             said[c.id] = nil
             turned.remove(c.id)
             withAnimation(Motion.move) {
-                draft = before.text
-                answering = before.to
-                before = ("", nil)
-                editing = nil
+                if editing?.id == c.id {  // not if the account was changed meanwhile, or another one is being edited
+                    draft = before.text
+                    answering = before.to
+                    before = ("", nil)
+                    editing = nil
+                }
                 if let i = comments.firstIndex(where: { $0.id == c.id }) { comments[i].text = t }
                 for k in answers.keys {
                     if let i = answers[k]?.firstIndex(where: { $0.id == c.id }) { answers[k]?[i].text = t }
@@ -84,7 +89,7 @@ import SwiftUI
             }
         }
     }
-    var draft = ""
+    var draft = "" { didSet { if draft.isEmpty { lost = false } } }
     private(set) var sending = false
     @ObservationIgnored private var next: String?
     @ObservationIgnored private var write: String?
@@ -356,11 +361,15 @@ import SwiftUI
         liked = nil
         disliked = nil
         write = nil
-        answering = nil
+        // What was begun stays.
         if editing != nil {
+            draft = before.text
+            answering = before.to
+            before = ("", nil)
             editing = nil
-            draft = ""
         }
+        lost = !draft.isEmpty && (lost || answering != nil)
+        answering = nil
         page?.follow = nil
         tell()
         if let page, page.chat != nil { talk.begin(page, who) }  // it is to be written in by this one
@@ -461,6 +470,10 @@ import SwiftUI
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if let who, let c = editing, !t.isEmpty, !sending {
             rewrite(c, t, who)
+            return
+        }
+        if lost, !t.isEmpty {
+            Word.shared.say("Press Reply at the comment again.")
             return
         }
         guard let who, !t.isEmpty, !sending, let key = answering.map(\.answer) ?? write else { return }

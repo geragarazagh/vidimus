@@ -1,6 +1,6 @@
 # AGENTS.md: Vidimus
 
-A YouTube player for macOS 27 in Swift 6 and SwiftUI, with no web page in it but one (below) and no Xcode project: `./build` compiles everything with `swiftc`. Unofficial, not affiliated with Google.
+A YouTube player for macOS 27 in Swift 6 and SwiftUI, with no web page in it but two, Google’s sign-in and YouTube’s own player (below), and no Xcode project: `./build` compiles everything with `swiftc`. Unofficial, not affiliated with Google.
 
 ## Where things are
 
@@ -22,10 +22,10 @@ A YouTube player for macOS 27 in Swift 6 and SwiftUI, with no web page in it but
 
 - The picture is asked for as a guest, the lists, likes and comments through the account whose list was opened last, search and channels through an account where there is one.
 - Google shuts an address out after some forty guest searches in an hour, or a morning of tests that play: test playing seldom, and from a file.
-- Nothing plays by itself. A list is read further when it is scrolled to its end, or when the words looked for in it are not among what has come.
+- Nothing plays by itself; only what was playing when the line broke goes on when it is back within three minutes. A list is read further when it is scrolled to its end, or when the words looked for in it are not among what has come.
 - The cookies of an account live in the Keychain and in the web view's memory, nowhere else; no page is opened with them but `site.swift`'s, which writes back what Google renews.
 - Nothing about the person goes anywhere but to Google and, as four characters of a hash of the video's id, to SponsorBlock.
 - When YouTube changes, the error names the line that did not understand it («changed at api.swift:…»); yt-dlp usually has the new form first, and the solver's two files are its.
-- A file the app keeps is read and written by `Disk` alone. A new field of a kept type is optional or has a default of its own, or the older file cannot be read; one that cannot be read is put aside as NAME.damaged.json before it is written anew.
+- A file the app keeps is read and written by `Disk` alone. A new field of a kept type is optional, or the older file cannot be read (a default of its own does not help: Swift asks for the key all the same); one that cannot be read is put aside as NAME.damaged.json before it is written anew.
 - What is changed at YouTube goes through `changes`, with what takes it off the screen again: never by a task of its own, or two quick presses may arrive the other way round.
 - `swift-format` with `.swift-format` before a commit.

@@ -392,11 +392,25 @@ actor YouTube: Wire {
     /// or not (measured 2026-12-26).
     func facts(_ id: String) async throws -> Reel {
         if let r = reels[id], r.until > .now { return r }
-        if !isShut { do { return try await reel(id) } catch Fault.shut {} }
-        for p in Person.all where Session.read(p) != nil {
-            do { return try await known(id, p) } catch Fault.signedOut {}
+        // What a guest is refused (an age limit) an account may have; if none has, the guest's answer is told.
+        var why = Fault.shut
+        if !isShut {
+            do { return try await reel(id) } catch Fault.shut {} catch let f as Fault {
+                guard case .refused = f else { throw f }
+                why = f
+            }
         }
-        throw Fault.shut
+        for p in Person.all where Session.read(p) != nil {
+            do { return try await known(id, p) } catch let f as Fault {
+                switch f {
+                case .signedOut: continue
+                case .refused:
+                    if case .shut = why { why = f }  // the guest was not asked: this one's reason is told
+                default: throw f
+                }
+            }
+        }
+        throw why
     }
     /// The same through one person's sign-in; its `list` leads nowhere.
     func known(_ id: String, _ p: Person) async throws -> Reel {

@@ -125,6 +125,8 @@ import Observation
     private var cues: [Cue] = []
     @ObservationIgnored private var cueWork: Task<Void, Never>?
     @ObservationIgnored private var tries = 0
+    /// The line is dead: till when it is waited for.
+    @ObservationIgnored private var lostAt: Date?
     @ObservationIgnored private weak var failed: AVPlayerItem?
     @ObservationIgnored private var asked = Date.now
     private(set) var wants = false  // it is to play, whatever the line does
@@ -226,6 +228,7 @@ import Observation
         asked = .now
         most = Choice.height
         tries = 0
+        lostAt = nil
         bySite = false
         lent = false
         fresh = true
@@ -615,6 +618,7 @@ import Observation
         if playing, !waiting, now > 0 {
             if took == 0 { took = Date.now.timeIntervalSince(asked) }
             if tries > 0, item.isPlaybackLikelyToKeepUp { tries = 0 }
+            if lostAt != nil { lostAt = nil }
         }
         line()
     }
@@ -629,6 +633,8 @@ import Observation
     var loops = false
     /// What comes after the end, if anything does.
     @ObservationIgnored var after: (() -> Void)?
+    /// The line is there again: what stands round the video may be missing too.
+    @ObservationIgnored var restored: (() -> Void)?
     /// To the neighbour in its list, for the keyboard's own keys and the headphones.
     @ObservationIgnored var beside: ((Int) -> Void)?
     @ObservationIgnored var nears: ((Int) -> Bool)?
@@ -719,6 +725,18 @@ import Observation
             waiting = false
             playing = false
             tell()
+            // What was playing goes on by itself when the line is there again.
+            // For three minutes from the first break: after that nobody waits for the sound, and it would only startle.
+            if off, wants {
+                let end = lostAt ?? .now + 180
+                lostAt = end
+                work = Task {
+                    guard await lineBack(till: end), fault != nil, wants else { return }
+                    tries = 0
+                    start(at: place.seconds, fresh: true, play: true)
+                    restored?()
+                }
+            }
             return
         }
         tries += 1
@@ -732,6 +750,7 @@ import Observation
     }
     func again() {
         tries = 0
+        lostAt = nil
         bySite = false
         asked = .now
         start(at: place.seconds, fresh: true, play: wants)

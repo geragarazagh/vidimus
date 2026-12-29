@@ -168,6 +168,7 @@ import AppKit
             lib.query = rest
             lib.search()
         case "search":
+            lib.here = false
             lib.query = rest
             lib.search()
         case "downloads": lib.go(.downloads)

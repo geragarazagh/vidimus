@@ -396,14 +396,15 @@ struct Blank: View {
         ).accessibilityLabel(name)
     }
 }
-/// It did not come: why, and the way to ask again.
+/// It did not come: why, and the way to ask again. `aged`: only a newer version will read it.
 struct Broken: View {
-    var why: String, again: () -> Void
+    var why: String, aged = false, again: () -> Void
     var body: some View {
         ContentUnavailableView {
             Label(why, systemImage: "exclamationmark.triangle")
         } actions: {
             Button("Try Again", action: again)
+            if aged { Button("Check for Updates…") { Updates.shared.check() } }
         }
     }
 }

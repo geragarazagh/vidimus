@@ -477,6 +477,7 @@ struct VideoBox: View {
                                 player.again()
                                 w.again()
                             }
+                            if Fault.isAged(f) { Button("Check for Updates…") { Updates.shared.check() } }
                             if player.barred, lib.signed.isEmpty { Button("Sign In with Google") { lib.signIn(nil) } }
                         }.controlSize(.large)
                     }.padding(40).environment(\.colorScheme, .dark)

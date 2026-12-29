@@ -36,14 +36,18 @@ enum Fault: LocalizedError {
         case .shut: "guests refused (403)"
         }
     }
+    private static let aged = "this version cannot read it"
+    /// Told by these words, a newer version is the only cure: the button for it stands beside them.
+    static func isAged(_ told: String) -> Bool { told.contains(aged) }
     var errorDescription: String? {
         switch self {
         case .offline: return "No connection."
         case .slow: return "\(AppFolder.site) did not answer in time."
         case .refused(let why): return why
         case .changed(let place):
-            return "\(AppFolder.site) has changed, and this version cannot read it (\(place))."
+            return "\(AppFolder.site) has changed, and \(Self.aged) (\(place))."
         case .signedOut(let p):
+            if p == nil, Person.all.isEmpty { return "Nobody is signed in." }
             let name = p?.name ?? ""
             return Person.all.count > 1 && !name.isEmpty
                 ? "Google has signed \(name) out." : "Google has signed you out."
