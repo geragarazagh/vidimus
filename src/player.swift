@@ -115,7 +115,7 @@ import Observation
     @ObservationIgnored private var cause: Error?
     /// It plays from the files an account was given, since a guest was refused.
     @ObservationIgnored private(set) var lent = false
-    /// The accounts YouTube's own page may be opened under, the best first (library.swift, `lenders`).
+    /// The accounts YouTube's own page may be opened under, the best first (tabs.swift, `lenders`).
     @ObservationIgnored var under: () -> [Person] = { Person.all }
     private var local: URL?
     @ObservationIgnored private var watchers: [NSKeyValueObservation] = []
@@ -165,10 +165,12 @@ import Observation
         // What a guest is refused an account may still have; while the guest is known to be shut out he is not asked
         // again, that would only last longer.
         // Not for the pointer passing over a list: an account is asked only for what is opened.
-        if await YouTube.shared.isShut {
-            guard !ahead, let l = try await YouTube.shared.lent(id, under()) else { throw Fault.shut }
+        let shut = await YouTube.shared.isShut
+        if shut, !ahead, let l = try await YouTube.shared.lent(id, under()) {
             (r, list) = l
             lent = true
+        } else if shut, ahead || !fresh {
+            throw Fault.shut
         } else {
             do {
                 let x = try await YouTube.shared.reel(id, fresh: fresh)
@@ -681,7 +683,10 @@ import Observation
             var off =
                 (e as NSError?)?.domain == NSURLErrorDomain
                 && (e as NSError?)?.code != NSURLErrorUserAuthenticationRequired
-            if case .offline? = e as? Fault { off = true }
+            switch e as? Fault {
+            case .offline, .slow: off = true
+            default: break
+            }
             // What has not begun is waited for through a line that drops, too.
             if off, video != nil, let s = soon {
                 tries = 0

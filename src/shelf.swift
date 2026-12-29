@@ -71,7 +71,7 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     private init() {
         saved = Disk.read([Saved].self, Self.index) ?? []
         look()
-        sweepWords()
+        if !saved.isEmpty { sweepWords() }  // empty: there are none, or the index could not be read
         if let l = Disk.read([Coming].self, Self.line) {
             coming = l.filter { x in !saved.contains { $0.id == x.id } }
             for c in coming { under[c.id] = Pace() }

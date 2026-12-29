@@ -3,6 +3,9 @@ import Observation
 
 /// The changes made here that the site does not know of yet. They go one after another, in the order they were made: a
 /// like and its taking back, two moves of one song, sent side by side could arrive the other way round.
+///
+/// There may be several lines of them, by account and by kind: a word in a chat does not wait behind fifty videos put
+/// into a playlist.
 @MainActor @Observable final class Changes {
     struct Failure {
         var what: String
@@ -12,63 +15,78 @@ import Observation
     }
     private struct Change {
         var what: String
-        var by: String
         var work: @MainActor () async throws -> Void
         var back: @MainActor () -> Void
     }
+    private final class Line {
+        var waiting: [Change] = []
+        var under: Change?
+        var run: Task<Void, Never>?
+    }
     /// How many are not answered yet.
     private(set) var count = 0
-    @ObservationIgnored private var line: [Change] = []
-    @ObservationIgnored private var under: Change?
-    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var lines: [String: Line] = [:]
     @ObservationIgnored private var failed: [Failure] = []
     @ObservationIgnored private var closing = false
 
-    /// Errors that the next changes of the same account would only meet again (it is signed out, no answer comes):
-    /// those
-    /// are not sent any more. Any other failure stops nothing but itself.
+    /// An error that the next changes of the same line would only meet again (its account is signed out): those are not
+    /// sent any more. Any other failure stops nothing but itself.
     @ObservationIgnored var halts: (Error) -> Bool = { _ in false }
-    /// Told after the last one of a row, with those that failed.
+    /// Told when nothing is under way any more, with what has failed since the last time.
     @ObservationIgnored var done: ([Failure]) -> Void = { _ in }
 
-    /// `what`: what is said of it if it fails; `by`: whose change it is; `back`: takes it off the screen again.
+    /// `what`: what is said of it if it fails; `line`: whose change it is, and of what kind; `back`: takes it off the
+    /// screen again.
     func make(
-        _ what: String = "", by: String = "", back: @escaping @MainActor () -> Void = {},
+        _ what: String, line name: String, back: @escaping @MainActor () -> Void = {},
         _ work: @escaping @MainActor () async throws -> Void
     ) {
-        line.append(Change(what: what, by: by, work: work, back: back))
+        let l = lines[name] ?? Line()
+        lines[name] = l
+        l.waiting.append(Change(what: what, work: work, back: back))
         count += 1
-        if running == nil { running = Task { await run() } }
+        if l.run == nil { l.run = Task { await go(l) } }
     }
-    private func run() async {
-        var shut: [String: Error] = [:]
-        while !line.isEmpty {
-            let c = line.removeFirst()
-            under = c
+    private func go(_ l: Line) async {
+        var shut: Error?
+        var back: [@MainActor () -> Void] = []
+        while !l.waiting.isEmpty {
+            let c = l.waiting.removeFirst()
+            l.under = c
             do {
-                if let e = shut[c.by] { throw e }
+                if let shut { throw shut }
                 try await c.work()
             } catch {
-                if halts(error) { shut[c.by] = error }
-                c.back()
+                if halts(error) { shut = error }
+                back.append(c.back)
                 failed.append(Failure(what: c.what, error: error))
             }
-            under = nil
+            l.under = nil
             count -= 1
         }
-        running = nil
-        if closing { return }  // who closes the app tells of them
+        l.run = nil
+        // From the last to the first, as Undo goes: a like and its taking back that both failed end where they began.
+        back.reversed().forEach { $0() }
+        if count > 0 || closing { return }  // who closes the app tells of them
         let f = failed
         failed = []
         done(f)
     }
+    /// An account is signed out: what is still waiting in its name is not sent, and nothing is said of it.
+    func forget(_ name: String) {
+        guard let l = lines[name] else { return }
+        count -= l.waiting.count
+        l.waiting = []
+    }
     /// Before the app closes: waited for so long, then what has not arrived.
     func settle(within seconds: Double) async -> [String] {
         closing = true
-        _ = try? await within(seconds) { @MainActor [self] in while let r = running { await r.value } }
-        let l = failed.map(\.told) + ([under].compactMap(\.self) + line).map { "\($0.what) No answer yet." }
-        closing = false
-        return l
+        defer { closing = false }
+        _ = try? await within(seconds) { @MainActor [self] in
+            while let r = lines.values.compactMap(\.run).first { await r.value }
+        }
+        let left = lines.values.flatMap { [$0.under].compactMap(\.self) + $0.waiting }
+        return failed.map(\.told) + left.map { "\($0.what) No answer yet." }
     }
 }
 

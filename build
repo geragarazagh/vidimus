@@ -3,7 +3,7 @@
 # FAST=1: not optimised, for looking at it. CHECK=FILE.swift: that file with `enum Stub` in it answers for an account, for tests with no sign-in.
 # VERSION, FEED: another number and another feed, for a local test of the updater alone.
 set -e; cd ${0:A:h}
-version=${VERSION:-0.1} feed=${FEED:-${SIGN_ID:+https://github.com/geragarazagh/vidimus/releases/latest/download/appcast.xml}} app=Vidimus.app sign=${SIGN_ID:--}
+version=${VERSION:-0.1} feed=${FEED:-${${(M)SIGN_ID:#*4PWXU4KC48*}:+https://github.com/geragarazagh/vidimus/releases/latest/download/appcast.xml}} app=Vidimus.app sign=${SIGN_ID:--}
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 tmp=$(mktemp -d); trap 'rm -rf $tmp' EXIT; c=$tmp/$app/Contents; mkdir -p $c/{MacOS,Resources,Frameworks}
 
@@ -20,7 +20,7 @@ for b in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do lipo $sp/Vers
 swiftc ${${FAST:+-Onone}:--O} -swift-version 6 -target arm64-apple-macos27.0 -F vendor -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   ${CHECK:+-DCHECK} ${CHECK:+$CHECK} kit/src/*.swift src/*.swift -o $c/MacOS/Vidimus
 cp Info.plist $c/; for k in CFBundleShortVersionString CFBundleVersion; do /usr/libexec/PlistBuddy -c "Set :$k $version" $c/Info.plist; done; 
-# Only a signed copy asks for updates: one built by somebody else would be offered the author's in its own place.
+# Only the author's own signature (the team in it) brings the feed: a copy built by somebody else would be offered the author's in its own place.
 if [[ -n $feed ]]; then /usr/libexec/PlistBuddy -c "Set :SUFeedURL $feed" $c/Info.plist; else for k in SUFeedURL SUEnableAutomaticChecks; do /usr/libexec/PlistBuddy -c "Delete :$k" $c/Info.plist; done; fi
 cp Credits.html LICENSE THIRD-PARTY-LICENSES.md $c/Resources/; cp skills/vidimus/SKILL.md $c/Resources/; ditto kit/solver $c/Resources/solver
 xcrun actool $PWD/icon/AppIcon.icon $PWD/Assets.xcassets --compile $c/Resources --platform macosx --minimum-deployment-target 27.0 --app-icon AppIcon --accent-color AccentColor --output-partial-info-plist $tmp/p.plist >/dev/null
@@ -28,6 +28,6 @@ xcrun actool $PWD/icon/AppIcon.icon $PWD/Assets.xcassets --compile $c/Resources 
 # Hardened runtime and a timestamp are what notarisation asks for. An ad hoc build has no team, so dyld refuses the framework under library validation: only that build turns it off.
 stamp=(--timestamp); [[ $sign == - || -n $FAST ]] && stamp=(--timestamp=none); cp entitlements.plist $tmp/e.plist
 [[ $sign == - ]] && /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' $tmp/e.plist >/dev/null
-for p in $sp/Versions/B/Autoupdate $sp/Versions/B/Updater.app $sp; do codesign -f -s $sign $stamp -o runtime $p 2>/dev/null; done
-codesign -f -s $sign $stamp -o runtime --entitlements $tmp/e.plist $tmp/$app 2>/dev/null
+for p in $sp/Versions/B/Autoupdate $sp/Versions/B/Updater.app $sp; do codesign -f -s $sign $stamp -o runtime $p; done 2>&1 | { grep -v "replacing existing signature" || true }
+codesign -f -s $sign $stamp -o runtime --entitlements $tmp/e.plist $tmp/$app 2>&1 | { grep -v "replacing existing signature" || true }; codesign --verify --strict $tmp/$app
 rm -rf $app; mv $tmp/$app .; echo $PWD/$app

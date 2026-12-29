@@ -214,7 +214,8 @@ extension Wire {
         // nosemgrep (the form of YouTube's own request, nothing is protected by it)
         let hash = Insecure.SHA1.hash(data: Data("\(now) \(sid) \(origin)".utf8))
         return [
-            "Cookie": c.map { "\($0)=\($1)" }.joined(separator: "; "), "X-Goog-AuthUser": "0",
+            "Cookie": c.map { "\($0)=\($1)" }.joined(separator: "; "), "X-Goog-AuthUser": "0", "Origin": origin,
+            "X-Origin": origin,
             "Authorization": "SAPISIDHASH \(now)_\(hash.map { String(format: "%02x", $0) }.joined())",
         ].merging(who.page) { $1 }
     }
@@ -255,7 +256,13 @@ extension Wire {
             if let s = try? await t.value, s.made > .now - (fresh ? 600 : 21600) { return s }
             if solvers[build] == t { break }  // else another one asked meanwhile: its solver is waited for
         }
-        let t = Task { try await Solver.make(build) { u in try await self.send(URLRequest(url: u)) } }
+        let t = Task {
+            try await Solver.make(build) { u in
+                var r = URLRequest(url: u)
+                r.setValue(Self.siteAgent, forHTTPHeaderField: "User-Agent")
+                return try await self.send(r)
+            }
+        }
         solvers[build] = t
         do { return try await t.value } catch {
             if solvers[build] == t { solvers[build] = nil }

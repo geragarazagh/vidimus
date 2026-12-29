@@ -29,14 +29,13 @@ import SwiftUI
         let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let who, let pen, !t.isEmpty, t.count <= most, !saying else { return }
         saying = true
-        Store.shared.change(
-            { [self] in
-                defer { saying = false }
-                let l = try await YouTube.shared.say(t, pen, who: who)
-                if line.trimmingCharacters(in: .whitespacesAndNewlines) == t { line = "" }
-                if let l { hear(Chat(lines: [l])) }
-            }, by: who
-        ) { [self] in saying = false }
+        Store.shared.change("The message was not sent.", by: who, talk: true, back: { [self] in saying = false }) {
+            [self] in
+            defer { saying = false }
+            let l = try await YouTube.shared.say(t, pen, who: who)
+            if line.trimmingCharacters(in: .whitespacesAndNewlines) == t { line = "" }
+            if let l { hear(Chat(lines: [l])) }
+        }
     }
     /// So many lines stand in the window; the file has all of them.
     private static let shown = 2000

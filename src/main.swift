@@ -150,11 +150,11 @@ struct Root: View {
         guard lib.changing > 0 else { return .terminateNow }
         // A like pressed a moment ago still reaches YouTube.
         Task {
-            await finish(Store.shared.changes) {
+            let go = await finish(Store.shared.changes) {
                 let l = Set(await Store.shared.changes.settle(within: 12))
                 return l.isEmpty ? nil : l.sorted().joined(separator: "\n")
             }
-            NSApp.reply(toApplicationShouldTerminate: true)
+            NSApp.reply(toApplicationShouldTerminate: go)
         }
         return .terminateLater
     }

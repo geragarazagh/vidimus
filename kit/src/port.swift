@@ -5,7 +5,8 @@ import AppKit
 enum Port {
     /// A copy with a folder of its own (AppFolder.test) hears by another name, so what is meant for it never reaches
     /// the real one.
-    private static let name = (AppFolder.id + (AppFolder.test.map { "." + $0.lastPathComponent } ?? "") + ".control")
+    private static let name =
+        AppFolder.id + (AppFolder.test.map { $0.path.replacing("/", with: ".") } ?? "") + ".control"
 
     @MainActor private static var answer: ([String]) -> String = { _ in "" }
 
@@ -23,11 +24,13 @@ enum Port {
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMessagePortCreateRunLoopSource(nil, port, 0), .commonModes)
         return true
     }
-    /// Two copies would write over each other's files. The one that is open is shown, and this one goes.
-    @MainActor static func leaveToTheOther() -> Never {
+    /// Two copies would write over each other's files. The one that is open is shown, and this one goes. If there is
+    /// none, the port has failed for a reason of its own: the app goes on without it.
+    @MainActor static func leaveToTheOther() {
         let me = NSRunningApplication.current
-        NSRunningApplication.runningApplications(withBundleIdentifier: AppFolder.id)
-            .first { $0 != me }?.activate()
+        let all = NSRunningApplication.runningApplications(withBundleIdentifier: AppFolder.id)
+        guard let other = all.first(where: { $0 != me }) else { return }
+        other.activate()
         exit(0)
     }
 
@@ -65,6 +68,7 @@ enum Port {
                 "\($0 + 1)\t\($1 === lib.leaf ? "*" : " ")\t\(lib.sounds($1) ? "playing" : "still")\t\(lib.name($1))"
             }
             return .say(l.joined(separator: "\n"))
+        case "tab" where w.count == 2 && Int(w[1]) == nil: return .unknown  // a tab by its name is the app's own word
         case "tab", "shut", "double":
             guard let one else { return .say("!\(w[0]) NUMBER of tabs") }
             switch w[0] {

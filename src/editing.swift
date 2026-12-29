@@ -47,24 +47,23 @@ extension Store {
         undo.registerUndo(withTarget: self) { t in MainActor.assumeIsolated { t.set(l, v, !on, p, at: place) } }
         call(l.named(on))
         if stale || l.last { waiting.insert(.list(p, l)) }  // the row's own number at YouTube comes only with the list
-        change(
-            { [self] in
-                let row = try await send(l, v.id, on, p)
-                keep()
-                if l.last { decked += 1 }
-                // Its number is a new one now; by the old one YouTube would find nothing.
-                f.notes[v.id, default: Note()].set = on ? row : nil
-                // Back into a list it goes to its own place, not to where YouTube puts what is added (a playlist's end,
-                // Watch Later's beginning).
-                guard on, l != .liked, let row, let old, let i = f.items.firstIndex(where: { $0.id == v.id }),
-                    l == .later ? i > 0 : i + 1 < f.items.count, old > 0 || l.last
-                else { return }
-                // After the nearest one before it that YouTube has: those between come back after this one, each to its
-                // place.
-                let before = f.items[..<i].last { f.notes[$0.id]?.set != nil }.flatMap { f.notes[$0.id]?.set }
-                try await YouTube.shared.move(row, after: before, in: l.id, who: p)
-            }, by: p
-        ) { put(!on) }
+        change("“\(v.title)” was not \(on ? "added to" : "taken out of") \(name(l, p)).", by: p, back: { put(!on) }) {
+            [self] in
+            let row = try await send(l, v.id, on, p)
+            keep()
+            if l.last { decked += 1 }
+            // Its number is a new one now; by the old one YouTube would find nothing.
+            f.notes[v.id, default: Note()].set = on ? row : nil
+            // Back into a list it goes to its own place, not to where YouTube puts what is added (a playlist's end,
+            // Watch Later's beginning).
+            guard on, l != .liked, let row, let old, let i = f.items.firstIndex(where: { $0.id == v.id }),
+                l == .later ? i > 0 : i + 1 < f.items.count, old > 0 || l.last
+            else { return }
+            // After the nearest one before it that YouTube has: those between come back after this one, each to its
+            // place.
+            let before = f.items[..<i].last { f.notes[$0.id]?.set != nil }.flatMap { f.notes[$0.id]?.set }
+            try await YouTube.shared.move(row, after: before, in: l.id, who: p)
+        }
     }
     @discardableResult private func send(_ l: YouTube.List, _ id: String, _ on: Bool, _ p: Person) async throws
         -> String?
@@ -86,25 +85,33 @@ extension Store {
         // either: Undo would take that one out.
         guard on, case .other(let s) = l, !undo.isUndoing, !undo.isRedoing else {
             note()
-            change(
-                {
-                    try await self.send(l, v.id, on, p)
-                    self.decked += 1
-                }, by: p)
+            change("“\(v.title)” was not \(on ? "added to" : "taken out of") \(name(l, p)).", by: p) {
+                try await self.send(l, v.id, on, p)
+                self.decked += 1
+            }
             return
         }
-        change(
-            {
-                guard try await !YouTube.shared.holders(v.id, who: p).contains(s) else { return }
-                try await self.send(l, v.id, on, p)
-                note()
-                self.decked += 1
-            }, by: p)
+        change("“\(v.title)” was not added to \(name(l, p)).", by: p) {
+            guard try await !YouTube.shared.holders(v.id, who: p).contains(s) else { return }
+            try await self.send(l, v.id, on, p)
+            note()
+            self.decked += 1
+        }
     }
-    /// A change already seen on the screen; if YouTube does not take it, `back` undoes it there and it is told.
+    /// As it is called where something is told of it.
+    private func name(_ l: YouTube.List, _ p: Person) -> String {
+        switch l {
+        case .later: "Watch Later"
+        case .liked: "Liked"
+        case .other(let id): has[p]?.decks.first { $0.id == id }.map { "“\($0.name)”" } ?? "the playlist"
+        }
+    }
+    /// A change already seen on the screen; if YouTube does not take it, `back` undoes it there and it is told as
+    /// `what`. `talk`: a comment or a word in a chat, which waits for no list.
     func change(
-        _ f: @escaping @MainActor () async throws -> Void, by p: Person, back: @escaping @MainActor () -> Void = {}
-    ) { changes.make(by: p.id, back: back, f) }
+        _ what: String, by p: Person, talk: Bool = false, back: @escaping @MainActor () -> Void = {},
+        _ f: @escaping @MainActor () async throws -> Void
+    ) { changes.make(what, line: p.id + (talk ? " talk" : ""), back: back, f) }
     /// A dislike takes the like away, as at YouTube.
     func dislike(_ v: Video, _ on: Bool, _ p: Person) {
         let liked =
@@ -124,10 +131,13 @@ extension Store {
             MainActor.assumeIsolated { if liked { t.set(.liked, v, true, p) } else { t.dislike(v, !on, p) } }
         }
         call(on ? "Dislike" : "Remove Dislike")
-        change({ try await YouTube.shared.like(v.id, on ? false : nil, who: p) }, by: p) {
-            put(!on, liked)
-            if liked { self.load(.list(p, .liked)) }
-        }
+        change(
+            "“\(v.title)” was not \(on ? "disliked" : "changed").", by: p,
+            back: {
+                put(!on, liked)
+                if liked { self.load(.list(p, .liked)) }
+            }
+        ) { try await YouTube.shared.like(v.id, on ? false : nil, who: p) }
     }
 
     // MARK: channels followed, playlists, what is not wanted
@@ -210,7 +220,9 @@ extension Store {
             MainActor.assumeIsolated { t.follow(id, name, art, !on, key: nil, p) }
         }
         call(on ? "Subscribe" : "Unsubscribe")
-        change({ try await YouTube.shared.follow(id, on, key: key, who: p) }, by: p) { put(!on) }
+        change("\(name) was not \(on ? "subscribed" : "unsubscribed") to.", by: p, back: { put(!on) }) {
+            try await YouTube.shared.follow(id, on, key: key, who: p)
+        }
     }
     func ring(_ b: Follow.Bell, of id: String, _ p: Person) {
         func put(_ f: Follow?) -> Follow? {
@@ -226,21 +238,20 @@ extension Store {
         }
         feeds[.channel(id)]?.follow = put(feeds[.channel(id)]?.follow)
         for t in tabs where t.own.watching?.who == p { t.own.watching?.rang(id, put) }
-        change({ try await YouTube.shared.ring(b.key, who: p) }, by: p)
+        change("The bell of the channel was not changed.", by: p) { try await YouTube.shared.ring(b.key, who: p) }
     }
     func create(_ name: String, _ videos: [Video], _ p: Person) {
-        change(
-            { [self] in
-                let id = try await YouTube.shared.create(name, videos.map(\.id), who: p)
-                note(p) {
-                    $0.decks.insert(
-                        Deck(
-                            id: id, name: name, art: nil, count: "\(videos.count) video\(videos.count == 1 ? "" : "s")",
-                            first: videos.first?.id, mine: true), at: 0)
-                }
-                decked += 1
-                if feeds[.part(p, .playlists)] != nil { waiting.insert(.part(p, .playlists)) }
-            }, by: p)
+        change("The playlist “\(name)” was not made.", by: p) { [self] in
+            let id = try await YouTube.shared.create(name, videos.map(\.id), who: p)
+            note(p) {
+                $0.decks.insert(
+                    Deck(
+                        id: id, name: name, art: nil, count: "\(videos.count) video\(videos.count == 1 ? "" : "s")",
+                        first: videos.first?.id, mine: true), at: 0)
+            }
+            decked += 1
+            if feeds[.part(p, .playlists)] != nil { waiting.insert(.part(p, .playlists)) }
+        }
     }
     func rename(_ d: Deck, _ name: String, _ p: Person) {
         guard name != d.name else { return }
@@ -263,7 +274,9 @@ extension Store {
         new.name = name
         undo.registerUndo(withTarget: self) { t in MainActor.assumeIsolated { t.rename(new, d.name, p) } }
         call("Rename Playlist")
-        change({ try await YouTube.shared.rename(d.id, name, who: p) }, by: p) { put(d.name) }
+        change("“\(d.name)” was not renamed.", by: p, back: { put(d.name) }) {
+            try await YouTube.shared.rename(d.id, name, who: p)
+        }
     }
     /// Asked first: YouTube gives a deleted playlist back to nobody.
     func delete(_ d: Deck, _ p: Person) {
@@ -285,10 +298,13 @@ extension Store {
             if was == mine { l.shown(l.screen) }
         }
         feeds[.list(p, .other(d.id))] = nil
-        change({ try await YouTube.shared.delete(d.id, who: p) }, by: p) {
-            if let (i, d) = was { self.note(p) { $0.decks.insert(d, at: min(i, $0.decks.count)) } }
-            if let f, let (i, x) = row { f.items.insert(x, at: min(i, f.items.count)) }
-        }
+        change(
+            "“\(d.name)” was not deleted.", by: p,
+            back: {
+                if let (i, d) = was { self.note(p) { $0.decks.insert(d, at: min(i, $0.decks.count)) } }
+                if let f, let (i, x) = row { f.items.insert(x, at: min(i, f.items.count)) }
+            }
+        ) { try await YouTube.shared.delete(d.id, who: p) }
     }
     /// The videos to the place before `next` (nil: the end), at once here and one after another at YouTube.
     func move(_ ids: [String], before next: String?, in l: YouTube.List, _ p: Person) {
@@ -308,24 +324,24 @@ extension Store {
         undo.registerUndo(withTarget: self) { t in MainActor.assumeIsolated { t.move(ids, before: after, in: l, p) } }
         call(moved.count == 1 ? "Move Video" : "Move Videos")
         change(
-            {
-                for m in moved {
-                    // The one before it may have come a moment ago and have no number yet: without it YouTube would put
-                    // the
-                    // video at the very top.
-                    guard let i = new.firstIndex(of: m), let row = f.notes[m.id]?.set,
-                        i == 0 || f.notes[new[i - 1].id]?.set != nil
-                    else { throw Fault.odd() }
-                    try await YouTube.shared.move(
-                        row, after: i == 0 ? nil : f.notes[new[i - 1].id]?.set, in: l.id, who: p)
+            "The order was not changed.", by: p,
+            back: {
+                // As it was, but for what has gone from it or come into it since.
+                let now = Set(f.items.map(\.id))
+                let was = Set(old.map(\.id))
+                withAnimation(Motion.move) {
+                    f.items = old.filter { now.contains($0.id) } + f.items.filter { !was.contains($0.id) }
                 }
-            }, by: p
+            }
         ) {
-            // As it was, but for what has gone from it or come into it since.
-            let now = Set(f.items.map(\.id))
-            let was = Set(old.map(\.id))
-            withAnimation(Motion.move) {
-                f.items = old.filter { now.contains($0.id) } + f.items.filter { !was.contains($0.id) }
+            for m in moved {
+                // The one before it may have come a moment ago and have no number yet: without it YouTube would put
+                // the video at the very top.
+                guard let i = new.firstIndex(of: m), let row = f.notes[m.id]?.set,
+                    i == 0 || f.notes[new[i - 1].id]?.set != nil
+                else { throw Fault.odd() }
+                try await YouTube.shared.move(
+                    row, after: i == 0 ? nil : f.notes[new[i - 1].id]?.set, in: l.id, who: p)
             }
         }
     }
@@ -352,35 +368,44 @@ extension Store {
                 return true
             }.map(\.element)
         }  // a day with nothing left in it
+        let left = Set(f.items.map(\.id))
+        let gone = old.enumerated().filter { !left.contains($0.element.id) }.map { ($0.offset, $0.element) }
         if how == .past { forget(p, v.id) }
-        change({ try await YouTube.shared.tell(key, who: p) }, by: p) { withAnimation(Motion.move) { f.items = old } }
+        change(
+            "“\(v.title)” was not taken away.", by: p,
+            back: {
+                // Each to its place, and only what this one took away.
+                let now = Set(f.items.map(\.id))
+                withAnimation(Motion.move) {
+                    for (i, x) in gone where !now.contains(x.id) { f.items.insert(x, at: min(i, f.items.count)) }
+                }
+            }
+        ) { try await YouTube.shared.tell(key, who: p) }
     }
     func pastTurn(_ p: Person) {
-        change(
-            { [self] in
-                guard let k = try await YouTube.shared.past(p).turn else { throw Fault.odd() }
-                try await YouTube.shared.tell(k, who: p)
-                surveyed[p] = nil
-                Task {
-                    try? await Task.sleep(for: .seconds(1))
-                    survey(p)
-                }
-            }, by: p)
+        change("The watch history was not switched.", by: p) { [self] in
+            guard let k = try await YouTube.shared.past(p).turn else { throw Fault.odd() }
+            try await YouTube.shared.tell(k, who: p)
+            surveyed[p] = nil
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                survey(p)
+            }
+        }
     }
     func pastClear(_ p: Person) {
-        change(
-            { [self] in
-                guard let k = try await YouTube.shared.past(p).clear else {
-                    throw Fault.refused("YouTube offered nothing to clear.")
+        change("The watch history was not cleared.", by: p) { [self] in
+            guard let k = try await YouTube.shared.past(p).clear else {
+                throw Fault.refused("YouTube offered nothing to clear.")
+            }
+            try await YouTube.shared.tell(k, who: p)
+            forget(p)
+            if let f = feeds[.part(p, .history)] {
+                withAnimation(Motion.move) {
+                    f.items = []
+                    f.next = nil
                 }
-                try await YouTube.shared.tell(k, who: p)
-                forget(p)
-                if let f = feeds[.part(p, .history)] {
-                    withAnimation(Motion.move) {
-                        f.items = []
-                        f.next = nil
-                    }
-                }
-            }, by: p)
+            }
+        }
     }
 }

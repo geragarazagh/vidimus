@@ -23,7 +23,7 @@ extension Library {
             store.strange()
         }
         // Another account acts since: whether it follows the channel is not known yet.
-        if !first, case .channel = t.screen, acting != nil, feed(t.screen).follow == nil { load(t.screen) }
+        if !first, case .channel = t.screen, acting != nil, feed(t.screen).read == .distantPast { load(t.screen) }
         guard first else { return }
         if case .watch(let v, _) = t.screen {
             watch(v, in: t)

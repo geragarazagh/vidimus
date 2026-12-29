@@ -47,7 +47,7 @@ struct Person: Codable, Hashable, Identifiable, Sendable {
 }
 
 /// The app's own sign-ins, one an account, apart from the browser and from the other app: signing out there does not
-/// touch them. The cookies are made in the window below, and no page is opened with them afterwards (Google renews the
+/// touch them. The cookies are made in a window of its own (signin.swift), and no page is opened with them afterwards (Google renews the
 /// cookies of an open page, and a set kept elsewhere goes stale and may be shut out with the whole session); the one
 /// that must be, Vidimus's player (site.swift), writes back what is renewed. They lie in the Keychain, readable by this
 /// app alone. Every request asks for them, so what was read is remembered while the app is open.

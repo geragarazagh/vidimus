@@ -48,12 +48,11 @@ extension Library {
         signIn(active)
         return nil
     }
-    /// `n`: so many changes in a row have failed, this one first.
-    func failed(_ e: Error, of n: Int = 1) {
+    func failed(_ e: Error) {
         if case .signedOut(let p)? = e as? Fault {
             store.lost(p)
         } else if !(e is CancellationError) {
-            notice = e.localizedDescription + (n > 1 ? "\n\(n) changes did not reach YouTube." : "")
+            notice = e.localizedDescription
         }
     }
 
@@ -163,6 +162,7 @@ extension Library {
         case .rows(let l, let p):
             let s = Screen.part(p, .history)
             for v in l { store.send(away: v, .past, in: s, p) }
+            picked.subtract(l.map(\.id))
         }
     }
     /// The list on the screen may be put into another order by hand: an account's own, seen whole and not sifted.
@@ -193,8 +193,11 @@ extension Library {
         if case .list(let p, let which) = screen {
             for v in l { store.set(which, v, false, p) }
         } else if case .part(let p, _) = screen {
-            doomed = l.count > 1 ? .rows(l, p) : nil
-            if l.count == 1 { store.send(away: l[0], .past, in: screen, p) }
+            if l.count > 1 {
+                doomed = .rows(l, p)
+                return  // the marks stay until it is answered
+            }
+            store.send(away: l[0], .past, in: screen, p)
         } else {
             for v in l where Shelf.shared.file(v.id) != nil { Shelf.shared.remove(v.id, undo) }
         }

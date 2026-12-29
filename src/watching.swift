@@ -31,15 +31,17 @@ import SwiftUI
     func words(_ c: Comment) -> String { turned.contains(c.id) ? said[c.id] ?? c.text : c.text }
     private(set) var editing: Comment?  // one's own, being written anew in the same field
     func edit(_ c: Comment?) {
-        if c != nil, editing == nil { before = draft }
+        if c != nil, editing == nil { before = (draft, answering) }
         withAnimation(Motion.move) {
-            answering = nil
+            answering = c == nil ? before.to : nil
             editing = c
         }
-        draft = c?.text ?? before
-        if c == nil { before = "" }
+        draft = c?.text ?? before.text
+        if c == nil { before = ("", nil) }
     }
-    @ObservationIgnored private var before = ""  // what was begun when the editing began
+    // what was begun when the editing began, and to whom
+    @ObservationIgnored private var before: (text: String, to: Comment?) = ("", nil)
+    @ObservationIgnored private var stored: String?  // the draft this one began with
     /// Gone at once; if YouTube does not take it, it stands in its place again.
     func drop(_ c: Comment) {
         guard let who, let key = c.drop else { return }
@@ -50,32 +52,35 @@ import SwiftUI
             comments.removeAll { $0.id == c.id }
             for k in answers.keys { answers[k]?.removeAll { $0.id == c.id } }
         }
-        Store.shared.change({ try await YouTube.shared.vote(key, who: who) }, by: who) { [weak self] in
-            guard let self else { return }
-            if let at { comments.insert(c, at: min(at, comments.count)) }
-            if let under, let place, let n = answers[under]?.count { answers[under]?.insert(c, at: min(place, n)) }
-        }
+        Store.shared.change(
+            "The comment was not deleted.", by: who, talk: true,
+            back: { [weak self] in
+                guard let self else { return }
+                if let at { comments.insert(c, at: min(at, comments.count)) }
+                if let under, let place, let n = answers[under]?.count { answers[under]?.insert(c, at: min(place, n)) }
+            }
+        ) { try await YouTube.shared.vote(key, who: who) }
     }
     private func rewrite(_ c: Comment, _ t: String, _ who: Person) {
         guard let key = c.change else { return }
         sending = true
-        Store.shared.change(
-            { [self] in
-                defer { sending = false }
-                try await YouTube.shared.rewrite(t, key, deep: c.deep, who: who)
-                said[c.id] = nil
-                turned.remove(c.id)
-                withAnimation(Motion.move) {
-                    draft = before
-                    before = ""
-                    editing = nil
-                    if let i = comments.firstIndex(where: { $0.id == c.id }) { comments[i].text = t }
-                    for k in answers.keys {
-                        if let i = answers[k]?.firstIndex(where: { $0.id == c.id }) { answers[k]?[i].text = t }
-                    }
+        Store.shared.change("The comment was not changed.", by: who, talk: true, back: { [self] in sending = false }) {
+            [self] in
+            defer { sending = false }
+            try await YouTube.shared.rewrite(t, key, deep: c.deep, who: who)
+            said[c.id] = nil
+            turned.remove(c.id)
+            withAnimation(Motion.move) {
+                draft = before.text
+                answering = before.to
+                before = ("", nil)
+                editing = nil
+                if let i = comments.firstIndex(where: { $0.id == c.id }) { comments[i].text = t }
+                for k in answers.keys {
+                    if let i = answers[k]?.firstIndex(where: { $0.id == c.id }) { answers[k]?[i].text = t }
                 }
-            }, by: who
-        ) { [self] in sending = false }
+            }
+        }
     }
     var draft = ""
     private(set) var sending = false
@@ -94,6 +99,7 @@ import SwiftUI
         self.player = player
         if let d = Store.shared.drafts[v.id], d.who == who {
             draft = d.text
+            stored = d.text
             answering = d.to
         }
         again()
@@ -154,10 +160,10 @@ import SwiftUI
     }
     func keepDraft() {
         // While an old comment is being changed, the draft is what was begun before it.
-        let draft = editing == nil ? draft : before
+        let (draft, to) = editing == nil ? (draft, answering) : before
         if !draft.isEmpty {
-            Store.shared.drafts[video.id] = Store.Draft(text: draft, to: answering, who: who)
-        } else if Store.shared.drafts[video.id]?.who == who {
+            Store.shared.drafts[video.id] = Store.Draft(text: draft, to: to, who: who)
+        } else if let stored, Store.shared.drafts[video.id]?.text == stored {  // not what another tab has begun
             Store.shared.drafts[video.id] = nil
         }
     }
@@ -249,13 +255,19 @@ import SwiftUI
         counting = Task { [id = video.id] in
             var key: String?
             var missed = 0
+            var waited = false
             while !Task.isCancelled {
+                // It has begun: its page says another day now, and has a chat.
+                if waited, player.soon == nil {
+                    works.append(Task { await read() })
+                    return
+                }
+                waited = player.soon != nil
                 // Nobody looks at the number of a tab behind that does not play.
                 guard player.playing || Library.all.contains(where: { $0.watching === self }) else {
                     try? await Task.sleep(for: .seconds(2))
                     continue
                 }
-                let waited = player.soon != nil
                 let n = try? await YouTube.shared.watching(id, next: key, who: who)
                 guard !Task.isCancelled else { return }
                 if let n, !n.views.isEmpty {
@@ -267,11 +279,6 @@ import SwiftUI
                 key = n?.next
                 // Without an answer it is asked for ever more seldom, up to every five minutes.
                 try? await Task.sleep(for: .seconds(missed > 0 ? min(300, 15 * Double(missed)) : max(5, n?.wait ?? 15)))
-                // It has begun: its page says another day now, and has a chat.
-                if waited, player.soon == nil, !Task.isCancelled {
-                    works.append(Task { await read() })
-                    return
-                }
             }
         }
     }
@@ -415,9 +422,12 @@ import SwiftUI
         let on = !c.liked
         guard let who, let key = on ? c.like : c.unlike else { return }
         mark(c.id, on)
-        Store.shared.change({ try await YouTube.shared.vote(key, who: who) }, by: who) { [weak self] in
-            if self?.who == who { self?.mark(c.id, !on) }
-        }
+        Store.shared.change(
+            "The comment was not \(on ? "liked" : "changed").", by: who, talk: true,
+            back: { [weak self] in
+                if self?.who == who { self?.mark(c.id, !on) }
+            }
+        ) { try await YouTube.shared.vote(key, who: who) }
     }
     func send() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -428,30 +438,29 @@ import SwiftUI
         guard let who, !t.isEmpty, !sending, let key = answering.map(\.answer) ?? write else { return }
         let to = answering
         sending = true
-        Store.shared.change(
-            { [self] in
-                defer { sending = false }
-                try await YouTube.shared.write(t, key, answer: to != nil, who: who)
-                withAnimation(Motion.move) {
-                    if draft.trimmingCharacters(in: .whitespacesAndNewlines) == t {
-                        draft = ""
-                        Store.shared.drafts[video.id] = nil
-                        answering = nil
-                    }
-                }  // what was begun meanwhile stays
-                let mine = Comment(
-                    id: UUID().uuidString, author: who.name, channelID: nil, art: Store.shared.card(who)?.face, text: t,
-                    when: "now", likes: "", replies: 0, more: nil, answer: nil)
-                if let to {
-                    if answers[to.id] == nil { await answers(to: to) }
-                    if answers[to.id]?.contains(where: { $0.text == t && $0.when.contains("second") }) != true {
-                        answers[to.id, default: []].append(mine)
-                    }
-                } else {
-                    comments.insert(mine, at: 0)
+        Store.shared.change("The comment was not sent.", by: who, talk: true, back: { [self] in sending = false }) {
+            [self] in
+            defer { sending = false }
+            try await YouTube.shared.write(t, key, answer: to != nil, who: who)
+            withAnimation(Motion.move) {
+                if draft.trimmingCharacters(in: .whitespacesAndNewlines) == t {
+                    draft = ""
+                    Store.shared.drafts[video.id] = nil
+                    answering = nil
                 }
-            }, by: who
-        ) { [self] in sending = false }
+            }  // what was begun meanwhile stays
+            let mine = Comment(
+                id: UUID().uuidString, author: who.name, channelID: nil, art: Store.shared.card(who)?.face, text: t,
+                when: "now", likes: "", replies: 0, more: nil, answer: nil)
+            if let to {
+                if answers[to.id] == nil { await answers(to: to) }
+                if answers[to.id]?.contains(where: { $0.text == t && $0.when.contains("second") }) != true {
+                    answers[to.id, default: []].append(mine)
+                }
+            } else {
+                comments.insert(mine, at: 0)
+            }
+        }
     }
 
     // MARK: chapters

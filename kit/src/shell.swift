@@ -173,24 +173,31 @@ import WebKit
         return deaf
     }
 
-    /// Before the app closes: what was changed here still reaches the site, or it is told what has not. `settle`:
-    /// waits,
-    /// and gives that in words.
-    func finish(_ changes: Changes, _ settle: () async -> String?) async {
+    /// Before the app closes: what was changed here still reaches the site, or it is told what has not. `settle`: waits,
+    /// and gives that in words. false: the app is to stay open.
+    func finish(_ changes: Changes, _ settle: () async -> String?) async -> Bool {
         while let l = await settle() {
+            let waits = changes.count > 0
             let a = NSAlert()
             a.messageText = "Not everything has reached \(AppFolder.site)."
             a.informativeText = l
-            a.addButton(withTitle: changes.count > 0 ? "Wait" : "Quit")
-            if changes.count > 0 { a.addButton(withTitle: "Quit") }
+            if waits { a.addButton(withTitle: "Wait") }
+            a.addButton(withTitle: "Quit")
+            a.addButton(withTitle: "Cancel")
             NSApp.activate()
-            // a Mac being shut down is not held up for ever
-            let late = DispatchWorkItem { NSApp.abortModal() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: late)
-            let r = a.runModal()
-            late.cancel()
-            if changes.count == 0 || r != .alertFirstButtonReturn { return }
+            // A Mac being shut down is not held up for ever.
+            let late = Timer(timeInterval: 60, repeats: false) { _ in MainActor.assumeIsolated { NSApp.abortModal() } }
+            RunLoop.main.add(late, forMode: .modalPanel)
+            let r = await a.asked()
+            late.invalidate()
+            if r == .abort { return true }
+            switch r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (waits ? 0 : 1) {
+            case 0: continue
+            case 1: return true
+            default: return false
+            }
         }
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }

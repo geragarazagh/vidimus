@@ -28,7 +28,7 @@ import AppKit
                                     `shortcut KEYS off` takes it away. Actions: \(Shortcut.Act.allCases.map(\.rawValue).joined(separator: ", "))
           quality [HEIGHT|auto]     the heights of the open video; one not to go over, for every video
           subtitles [off|original|LANGUAGE]      what stands on the picture now; which to show (uk: written, or translated by the Mac)
-          sponsors                  the sponsor it is in now, if any; `skip` goes over it, `undo` takes back the last change, whatever it was
+          sponsors                  the sponsor it is in now, if any; `skip` goes over it, `undo` takes back the last change, whatever it was, `redo` makes it again
           loop on|off | onwards on|off      the open video again and again; the next of a list by itself
           comments | chat | chapters       what stands beside the video, under it and in it
           download ID [HEIGHT|audio|subtitles|cover] [FROM-TO]       a video of the screen, or any by its number; without more, as the settings say; FROM and TO in seconds

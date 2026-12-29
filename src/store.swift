@@ -10,7 +10,9 @@ import SwiftUI
     private(set) var people: [Person.Card] = Person.cards
     // comments begun and not sent, by video
     struct Draft: Codable { var text: String, to: Comment?, who: Person? }
-    @ObservationIgnored var drafts: [String: Draft] = Disk.read([String: Draft].self, draftsFile) ?? [:]
+    @ObservationIgnored var drafts: [String: Draft] = Disk.read([String: Draft].self, draftsFile) ?? [:] {
+        didSet { Disk.write(drafts, Self.draftsFile) }
+    }
     private static let draftsFile = Session.folder.appending(path: "drafts.json")
     let undo = UndoManager()
     private let cache = Session.folder.appending(path: "lists.json")
@@ -27,8 +29,16 @@ import SwiftUI
         Shelf.shared.told = { Library.front.notice = $0 }
         changes.halts = { if case .signedOut = $0 as? Fault { true } else { false } }
         changes.done = { [weak self] failed in
-            if let f = failed.first { Library.front.failed(f.error, of: failed.count) }
             guard let self else { return }
+            var say: [String] = []
+            for f in failed where !(f.error is CancellationError) {
+                if case .signedOut(let p) = f.error as? Fault { lost(p) }  // its own question is asked
+                if !say.contains(f.told) { say.append(f.told) }
+            }
+            if !say.isEmpty {
+                let more = say.count > 8 ? "\nAnd \(say.count - 8) more." : ""
+                Library.front.notice = say.prefix(8).joined(separator: "\n") + more
+            }
             let w = waiting
             waiting = []
             w.forEach { self.load($0) }
@@ -52,7 +62,6 @@ import SwiftUI
             $0.own.player.keep()
             $0.own.watching?.keepDraft()
         }
-        Disk.write(drafts, Self.draftsFile)
         keep()
     }
     func card(_ p: Person?) -> Person.Card? { p.flatMap { p in people.first { $0.id == p.id } } }
@@ -133,6 +142,8 @@ import SwiftUI
 
     /// The account and all that is kept of it here; at Google nothing changes.
     func remove(_ p: Person) {
+        changes.forget(p.id)
+        changes.forget(p.id + " talk")
         signed.remove(p)
         if !Session.remove(p) { Library.front.notice = "The Keychain has kept the sign-in of \(p.name)." }
         Jar.forget(p)
@@ -189,9 +200,10 @@ import SwiftUI
         case .list(let p, _), .part(let p, _):
             guard signed.contains(p) else { return }
             // Asked now, the list would come without the change YouTube has not answered yet.
-            if changing > 0, f.read != .distantPast, s != .part(p, .shorts) {
+            // One never read is asked for at once all the same, and once more after it.
+            if changing > 0, s != .part(p, .shorts) {
                 waiting.insert(s)
-                return
+                if f.read != .distantPast { return }
             }
         case .blank, .downloads, .watch: return
         default: break
