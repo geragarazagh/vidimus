@@ -34,6 +34,8 @@ import WebKit
     /// What stands in a window; what stands beside its toolbar, at the very edge.
     func root(_ lib: Library) -> AnyView { AnyView(EmptyView()) }
     func corner(_ lib: Library) -> AnyView? { nil }
+    /// The only window is being closed: the app ends with it, unless it says otherwise.
+    func lastClosed(_ w: NSWindow) { NSApp.terminate(nil) }
     /// What a new window keeps of the one it came from.
     func library(_ n: Nav, like l: Library) -> Library { l }
 

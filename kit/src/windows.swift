@@ -234,10 +234,10 @@ import SwiftUI
     func windowDidBecomeMain(_: Notification) {
         if Desk.shared.front !== lib, Desk.shared.frames.contains(where: { $0 === self }) { Desk.shared.front = lib }
     }
-    /// Closing the last window is quitting; what plays in a window stops with it.
+    /// Closing the last window is what the app makes of it (`lastClosed`); what plays in another stops with it.
     func windowShouldClose(_: NSWindow) -> Bool {
         guard Desk.shared.frames.count > 1 else {
-            NSApp.terminate(nil)
+            Desk.shared.shell.lastClosed(window)
             return false
         }
         lib.nav.end()
