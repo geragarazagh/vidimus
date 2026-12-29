@@ -31,13 +31,17 @@ struct Account: View {
                     .contentShape(Circle())
             }
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help(lib.active?.name ?? "Sign In")
+        .menuStyle(.button).buttonStyle(Still()).menuIndicator(.hidden).fixedSize().help(lib.active?.name ?? "Sign In")
         .accessibilityLabel(lib.active.map { "Account: \($0.name)" } ?? "Sign In")
         .task(id: lib.people) {
             for u in lib.people.compactMap(\.face) where Pictures.shared.face(u) == nil {
                 _ = await Pictures.shared.load(face: u)
             }
         }
+    }
+    /// The picture stays as it is under a press and while the choice is open: dimmed it looked like something broken.
+    private struct Still: ButtonStyle {
+        func makeBody(configuration c: Configuration) -> some View { c.label }
     }
     /// No picture yet: the first letter, as Google does it.
     static func face(_ p: Person, _ side: CGFloat) -> some View {
@@ -49,10 +53,20 @@ struct Account: View {
     }
     private struct Seen: View {
         var url: String
-        @State private var image: NSImage?
+        // Whose picture came: the account is changed under this very view, and the one before must not stay.
+        @State private var got: (url: String, image: NSImage)?
         var body: some View {
-            ZStack { if let i = image ?? Pictures.shared.face(url) { Image(nsImage: i).resizable().scaledToFill() } }
-                .task(id: url) { if Pictures.shared.face(url) == nil { image = await Pictures.shared.load(face: url) } }
+            ZStack {
+                if let i = got?.url == url ? got?.image : Pictures.shared.face(url) {
+                    Image(nsImage: i).resizable().scaledToFill()
+                }
+            }
+            .task(id: url) {
+                guard Pictures.shared.face(url) == nil, let i = await Pictures.shared.load(face: url),
+                    !Task.isCancelled
+                else { return }
+                got = (url, i)
+            }
         }
     }
     /// A menu takes a picture as it is, so it is cut round beforehand.

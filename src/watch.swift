@@ -819,7 +819,7 @@ struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 if let p = w.who { Account.face(p, z(24)).padding(.bottom, z(4)).help(p.name) }
                 TextField("Comment", text: $w.draft, axis: .vertical).textFieldStyle(.plain).font(.system(size: z(13)))
-                    .lineLimit(1...6).focused($typing).onSubmit { w.send() }.padding(.vertical, 8)
+                    .lineLimit(1...6).focused($typing).onSubmit { w.send() }.padding(.vertical, z(8))
                 if w.sending {
                     ProgressView().controlSize(.small).frame(width: z(24), height: z(32))
                 } else if !w.draft.isEmpty {
@@ -920,7 +920,7 @@ struct ChatView: View {
             TextField("Chat", text: Bindable(w.talk).line, axis: .vertical).textFieldStyle(.plain).font(
                 .system(size: z(13 * far))
             )
-            .lineLimit(1...4).focused($typing).onSubmit { w.talk.say() }.padding(.vertical, 8)
+            .lineLimit(1...4).focused($typing).onSubmit { w.talk.say() }.padding(.vertical, z(8))
             .onChange(of: w.talk.line) {
                 if w.talk.line.count > w.talk.most { w.talk.line = String(w.talk.line.prefix(w.talk.most)) }
             }
