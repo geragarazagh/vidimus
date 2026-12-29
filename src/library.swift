@@ -958,19 +958,27 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
         }
     }
     func stop() {
-        works.forEach { $0.cancel() }; talking?.cancel(); telling?.cancel()
+        works.forEach { $0.cancel() }; talking?.cancel(); telling?.cancel(); counting?.cancel()
         if editing != nil { return }              // an old comment being changed is no draft of a new one
         if !draft.isEmpty { Store.shared.drafts[video.id] = (draft, answering, who) } else if Store.shared.drafts[video.id]?.who == who { Store.shared.drafts[video.id] = nil }
     }
     /// What the video itself tells: its title, channel and description.
     private func name() async {
-        guard let r = try? await YouTube.shared.facts(video.id), !Task.isCancelled else { return }
+        let r: (video: Video, text: String)
+        do { let f = try await YouTube.shared.facts(video.id); r = (f.video, f.text) } catch Fault.later(let s) { r = (s.video, s.text) } catch { nameless = true; christen(); return }
+        guard !Task.isCancelled else { return }
         // In a preferred language, if it is translated; both at once, so the title does not change under the eye.
         let (own, t) = await YouTube.shared.translated(video.id, or: r.video.title); guard !Task.isCancelled else { return }
         let old = video; video = r.video; video.info = old.info; video.tall = old.tall; video.title = t?.title ?? own; player.call(video.title)
         text = t.flatMap { $0.text.isEmpty ? nil : $0.text } ?? r.text; named = true; divide()
     }
     private var named = false
+    @ObservationIgnored private var nameless = false
+    /// A video YouTube does not give: its page still says what it is called and whose it is.
+    private func christen() {
+        guard nameless, video.title.isEmpty, let p = page, !p.title.isEmpty else { return }
+        video.title = p.title; if let c = p.channel { video.channel = c.name; video.channelID = c.id }; player.call(p.title)
+    }
     func retitle() { named = false; offered = []; works.append(Task { await name() }); recommend() }
     private func read() async {
         do {
@@ -978,13 +986,26 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
             loading = true; fault = nil
             do { p = try await YouTube.shared.page(video.id, who: who) } catch Fault.signedOut(let w) { Store.shared.lost(w); who = nil; p = try await YouTube.shared.page(video.id, who: nil) }
             guard !Task.isCancelled else { return }
-            page = p; liked = p.liked; disliked = p.disliked; divide(); recommend()
+            page = p; liked = p.liked; disliked = p.disliked; divide(); recommend(); christen(); if p.going { follow() }
             if p.chat != nil { talk() }
             if p.chat != nil, !p.replay { loading = false; chatting = true; return }       // a stream that is on has a chat and no comments
             guard let c = p.comments else { loading = false; return }
             await fill(c, fresh: true)
             if p.replay, ready, comments.isEmpty { chatting = true }      // nobody has written under the record: what is there is the chat
         } catch { if !Task.isCancelled { fault = (error as? Fault)?.localizedDescription ?? "No connection."; loading = false } }
+    }
+    @ObservationIgnored private var counting: Task<Void, Never>?
+    /// While a stream is on, or waited for, the number of those there goes along, as on the site.
+    private func follow() {
+        counting?.cancel()
+        counting = Task { [id = video.id] in
+            var key: String?, missed = 0
+            while !Task.isCancelled, missed < 5 {
+                let n = try? await YouTube.shared.watching(id, next: key, who: who); guard !Task.isCancelled else { return }
+                if let n, !n.views.isEmpty { missed = 0; if page?.views != n.views { page?.views = n.views } } else { missed += 1 }
+                key = n?.next; try? await Task.sleep(for: .seconds(max(5, n?.wait ?? 15)))
+            }
+        }
     }
     private func ask(_ token: String) async throws -> Comments {
         do { return try await YouTube.shared.comments(token, who: who) } catch Fault.signedOut(let w) { Store.shared.lost(w); who = nil; return try await YouTube.shared.comments(token, who: nil) }

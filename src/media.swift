@@ -6,6 +6,7 @@ struct Playlist: Sendable {
     struct Form: Sendable { var height: Int, rate: Double, bits: Int, vp9: Bool, head: String, url: String, sound: String? }
     var forms: [Form], sounds: [String: String]         // sound: group -> its line
     var dubs: [String: [String]] = [:], louds: [String: Double] = [:]  // group -> the other lines; a track's own loudness
+    var files: [String: YouTube.Whole] = [:]                           // the name of a list of pieces -> the file it is made of (`init(_:_:)`)
 
     init(_ text: String) throws {
         let lines = text.split(separator: "\n").map(String.init)
@@ -45,15 +46,49 @@ struct Playlist: Sendable {
     }
 }
 
-/// Hands our own list to AVPlayer under the address vidimus://ID; the pieces themselves it takes from YouTube.
+extension Playlist {
+    /// The same list out of the whole files. All heights in one form, for AVPlayer goes from height to height without a break only so: AV1 where the Mac
+    /// has it in its chip and the video has it as high as the other, else H.264. VP9 lies there in WebM, which AVFoundation does not read.
+    init(_ all: [YouTube.Whole], _ id: String) throws {
+        func tall(_ f: YouTube.Whole.Form) -> [Int: YouTube.Whole] {
+            all.filter { $0.form == f && !$0.bright && (1...2160).contains($0.height) }.reduce(into: [:]) { d, w in if let b = d[w.height], (b.rate, b.bits) >= (w.rate, w.bits) { return }; d[w.height] = w }
+        }
+        let new = Fetch.modern ? tall(.av1) : [:], old = tall(.h264), used = (new.keys.max() ?? 0) >= (old.keys.max() ?? 1) ? new : old
+        // Two channels before six: 141 and 140 are YouTube's stereo, the richer first.
+        var voices: [String: YouTube.Whole] = [:]
+        func rank(_ w: YouTube.Whole) -> (Int, Int) { ([141: 2, 140: 1][w.tag] ?? 0, w.bits) }
+        for w in all where w.form == .aac { let k = w.track?.id ?? ""; if let b = voices[k], rank(b) >= rank(w) { continue }; voices[k] = w }
+        guard !used.isEmpty, let own = voices.first(where: { $0.value.track?.original == true }) ?? voices[""].map({ ("", $0) }) ?? voices.first else { throw Fault.odd() }
+        func address(_ n: String) -> String { "vidimus://\(id)/\(n)" }
+        func line(_ k: String, _ first: Bool) -> String { let y = first ? "YES" : "NO"; return "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"\(k.isEmpty ? "original" : k)\",DEFAULT=\(y),AUTOSELECT=\(y),URI=\"\(address("sound-\(k).m3u8"))\"" }
+        sounds = ["a": line(own.key, true)]; dubs = ["a": voices.keys.filter { $0 != own.key }.sorted().map { line($0, false) }]
+        louds = voices.compactMapValues(\.loud); louds[""] = nil
+        files = [:]; for (k, w) in voices { files["sound-\(k).m3u8"] = w }
+        forms = used.values.sorted { $0.height > $1.height }.map { w in
+            Form(height: w.height, rate: Double(w.rate), bits: w.bits, vp9: false, head: "#EXT-X-STREAM-INF:BANDWIDTH=\(w.bits + own.value.bits),CODECS=\"\(w.codec),\(own.value.codec)\",RESOLUTION=\(w.wide)x\(w.high),FRAME-RATE=\(w.rate),AUDIO=\"a\"", url: address("\(w.tag).m3u8"), sound: "a")
+        }
+        for w in used.values { files["\(w.tag).m3u8"] = w }
+    }
+}
+
+/// Hands our own list to AVPlayer under the address vidimus://ID; the pieces themselves it takes from YouTube. Of the whole files a list of pieces is made
+/// when the player asks for it, so only the heights it plays are looked into.
 final class Loader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
-    let text: String
+    let text: String, files: [String: YouTube.Whole]
     static let queue = DispatchQueue(label: "loader")
-    init(_ t: String) { text = t }
+    init(_ t: String, _ f: [String: YouTube.Whole] = [:]) { text = t; files = f }
     func resourceLoader(_: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource r: AVAssetResourceLoadingRequest) -> Bool {
         guard r.request.url?.scheme == "vidimus" else { return false }
         r.contentInformationRequest?.contentType = "public.m3u-playlist"; r.contentInformationRequest?.isByteRangeAccessSupported = false
-        r.dataRequest?.respond(with: Data(text.utf8)); r.finishLoading()
+        guard let w = r.request.url.flatMap({ files[$0.lastPathComponent] }) else { r.dataRequest?.respond(with: Data(text.utf8)); r.finishLoading(); return true }
+        Task {
+            let list: Result<String, Error>
+            do {
+                guard let l = Pieces.list(w.url, head: w.head, index: try await YouTube.shared.get(w.url, range: w.index), after: w.index.upperBound + 1) else { throw Fault.odd() }
+                list = .success(l.0)
+            } catch { list = .failure(error) }
+            Self.queue.async { if r.isCancelled || r.isFinished { return }; switch list { case .success(let t): r.dataRequest?.respond(with: Data(t.utf8)); r.finishLoading(); case .failure(let e): r.finishLoading(with: e) } }
+        }
         return true
     }
 }

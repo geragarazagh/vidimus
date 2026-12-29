@@ -113,7 +113,7 @@ struct Chapter: Hashable, Sendable {
 }
 /// What stands around the video.
 struct Page: Sendable {
-    var channel: Channel? = nil, date = "", ago = "", views = "", likes = "", liked: Bool? = nil, disliked: Bool? = nil, follow: Follow? = nil, more: [Video] = [], comments: String? = nil, chat: String? = nil, replay = false, chapters: [Chapter] = [], heat: [Double] = []         // heat: how much each hundredth is watched again, 0 to 1
+    var channel: Channel? = nil, date = "", ago = "", views = "", going = false, title = "", likes = "", liked: Bool? = nil, disliked: Bool? = nil, follow: Follow? = nil, more: [Video] = [], comments: String? = nil, chat: String? = nil, replay = false, chapters: [Chapter] = [], heat: [Double] = []         // heat: how much each hundredth is watched again, 0 to 1
 }
 struct Comment: Hashable, Identifiable, Sendable {
     var id: String, author: String, channelID: String?, art: String?, text: String, when: String, likes: String, replies: Int, more: String?, answer: String?
@@ -121,10 +121,14 @@ struct Comment: Hashable, Identifiable, Sendable {
     var liked = false, likesWith = "", like: String? = nil, unlike: String? = nil
     /// Only one's own comment has these: the key to change it, whether it is an answer, and the key to delete it.
     var change: String? = nil, deep = false, drop: String? = nil
+    /// Written by the author of the video; pinned by them; given their heart (whose: YouTube's own words, «❤ by @name»).
+    var own = false, pinned = false, loved: String? = nil
 }
 struct Comments: Sendable { var list: [Comment], next: String?, count: String, sorts: [(name: String, token: String)], write: String? }
 /// A line of a stream's chat. `at`: its second of the video, in a past stream; `sent`: when it was written; `gone`: deleted since.
-struct Line: Codable, Hashable, Identifiable, Sendable { var id: String, author: String, art: String?, text: String, paid: String?, at: Double?, signs: [String: String] = [:], channelID: String? = nil, sent: Double? = nil, gone: Bool? = nil }
+struct Line: Codable, Hashable, Identifiable, Sendable { var id: String, author: String, art: String?, text: String, paid: String?, at: Double?, signs: [String: String] = [:], channelID: String? = nil, sent: Double? = nil, gone: Bool? = nil
+    /// The owner of the channel or one who keeps order there (YouTube's `OWNER`, `MODERATOR`).
+    var rank: String? = nil }
 /// `all`: the key to the whole chat, where this is only a choice of YouTube's; `write`: the key to write there; `shut`: why this one may not.
 struct Chat: Sendable { var lines: [Line] = [], gone: Set<String> = [], banned: Set<String> = [], next: String?, wait = 3.0, all: String?, write: String?, most = 200, shut: String? }
 
@@ -134,11 +138,18 @@ func seconds(_ clock: String) -> Int? {
     return (2...3).contains(p.count) && !p.contains(nil) ? p.reduce(0) { $0 * 60 + $1! } : nil
 }
 
+/// A stream or a premiere that has not begun: its beginning as YouTube tells it, YouTube's own words for that, and how long to wait before asking again.
+struct Soon: Equatable, Sendable {
+    var video: Video, text: String, start: Date?, why: String, wait: Double
+    /// Rarely while it is far off, as often as the site when it is near or late (15 s), and once it is long overdue every minute.
+    var pause: Double { guard let start else { return wait }; let left = start.timeIntervalSinceNow; return left < -600 ? max(60, wait) : min(600, max(wait, left - 5)) }
+}
 enum Fault: LocalizedError {
+    case later(Soon)
     case offline, slow, refused(String), changed(String), signedOut(Person), unwell(Int), shut
     /// YouTube's answer has another form than expected; the place in our code tells where to look.
     static func odd(_ f: String = #fileID, _ l: Int = #line) -> Fault { .changed("\(f):\(l)") }
-    var mark: String { switch self { case .offline: "offline"; case .slow: "slow"; case .refused(let r): "refused: \(r)"; case .changed(let w): "changed at \(w)"; case .signedOut(let p): "signed out: \(p.name)"; case .unwell(let c): "answered \(c)"; case .shut: "guests refused (403)" } }
+    var mark: String { switch self { case .later: "not begun"; case .offline: "offline"; case .slow: "slow"; case .refused(let r): "refused: \(r)"; case .changed(let w): "changed at \(w)"; case .signedOut(let p): "signed out: \(p.name)"; case .unwell(let c): "answered \(c)"; case .shut: "guests refused (403)" } }
     var errorDescription: String? {
         switch self {
         case .offline: "No connection."
@@ -148,6 +159,7 @@ enum Fault: LocalizedError {
         case .signedOut(let p): "YouTube does not see \(p.name)’s account."
         case .unwell(let c): "YouTube answered \(c)."
         case .shut: "YouTube is refusing requests from this connection for now."
+        case .later(let s): s.why
         }
     }
 }
@@ -338,6 +350,11 @@ actor YouTube {
     /// `silent`: only its words are wanted, so an answer without the video will do.
     private func made(_ j: J, _ id: String, silent: Bool = false) throws -> Reel {
         let d = j["videoDetails"], state = j["playabilityStatus"]
+        if state["status"].string == "LIVE_STREAM_OFFLINE" {
+            let s = state["liveStreamability"]["liveStreamabilityRenderer"], slate = s["offlineSlate"]["liveStreamOfflineSlateRenderer"]
+            throw Fault.later(Soon(video: Video(id: id, title: d["title"].text, channel: d["author"].text, channelID: d["channelId"].string), text: d["shortDescription"].text, start: slate["scheduledStartTime"].number.map(Date.init(timeIntervalSince1970:)),
+                                   why: state["reason"].string ?? slate["mainText"].text, wait: max(10, (s["pollDelayMs"].number ?? 15000) / 1000)))
+        }
         guard state["status"].string == "OK" else { throw Fault.refused(state["reason"].string ?? state["messages"][0].string ?? "YouTube does not play this video.") }
         guard let list = j["streamingData"]["hlsManifestUrl"].string.flatMap(URL.init(string:)) ?? (silent ? URL(string: "about:blank") : nil) else { throw Fault.odd() }
         let live = d["isLive"].v as? Bool == true, length = d["lengthSeconds"].number ?? 0
@@ -371,10 +388,11 @@ actor YouTube {
         guard main.there else { throw Fault.odd() }        // a video that is gone has none either; the player says so, and this is not shown then
         var p = Page()
         if let c = owner["navigationEndpoint"]["browseEndpoint"]["browseId"].string { p.channel = Channel(id: c, name: owner["title"].text, art: Self.art(owner["thumbnail"]), subs: owner["subscriberCountText"].text) }
-        p.date = main["dateText"].text
+        p.date = main["dateText"].text; p.title = main["title"].text
         // «8 months ago», also out of «Streamed 8 months ago»; a stream that is on says it in the date itself.
         if let m = main["relativeDateText"].text.firstMatch(of: #/[0-9]+ [a-z]+ ago$/#), !p.date.hasSuffix(m.output) { p.ago = String(m.output) }
         p.views = main["viewCount"]["videoViewCountRenderer"]["viewCount"].text
+        p.going = main["viewCount"]["videoViewCountRenderer"]["isLive"].v as? Bool == true
         p.likes = j.all("factoidRenderer").first { $0["label"].text.hasPrefix("Like") }?["value"].text ?? ""
         // The page has a second such state, of the summary under the video: the video's own key begins with its number.
         if who != nil { let mark = Data([0x12, 0x0B] + Array(id.utf8)).base64EncodedString().prefix(17).replacing("+", with: "-").replacing("/", with: "_"), all = j.all("likeStatusEntity"), s = (all.first { $0["key"].string?.hasPrefix(mark) == true } ?? all.first ?? J(nil))["likeStatus"].string; p.liked = s == "LIKE"; p.disliked = s == "DISLIKE" }
@@ -394,6 +412,15 @@ actor YouTube {
         return p
     }
 
+    /// How many watch a stream now, or wait for it, in YouTube's words. The site asks so every five seconds while the page is open (read off it 2026-12-29);
+    /// `next` is the key to go on asking with.
+    func watching(_ id: String, next: String?, who: Person?) async throws -> (views: String, next: String?, wait: Double) {
+        let j = try await ask("updated_metadata", next.map { ["continuation": $0] } ?? ["videoId": id], who: who), t = j["continuation"]["timedContinuationData"]
+        // Under a sign-in it comes as the one, to a guest as the other.
+        let n = j.first("viewCountEntity")["viewCount"].text
+        return (n.isEmpty ? j.first("updateViewershipAction").first("videoViewCountRenderer")["viewCount"].text : n, t["continuation"].string, (t["timeoutMs"].number ?? 5000) / 1000)
+    }
+
     // MARK: the whole files, for a download
 
     /// One of the files a video lies in at YouTube: a picture without sound, or a sound. `height`: as YouTube names the quality; a wide film of «1080p» has fewer lines. `seconds`: AVFoundation reads twice the length of these.
@@ -401,6 +428,7 @@ actor YouTube {
         enum Form: String, Sendable { case h264, vp9, av1, aac, opus }
         var tag: Int, form: Form, height: Int, rate: Int, bits: Int, size: Int, seconds: Double, bright: Bool, url: URL, head: Int, index: ClosedRange<Int>
         var track: Track?                   // whose sound, where there is more than one
+        var codec = "", wide = 0, high = 0, loud: Double?      // as a list for the player names them; `loud`: this sound's own loudness
     }
     private static let tellyAgent = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
     private static let cobalt = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
@@ -439,10 +467,26 @@ actor YouTube {
                   let tag = f["itag"].number, let size = f["contentLength"].number, let head = span("initRange"), let index = span("indexRange"), f["isDrc"].v as? Bool != true, let url = try await open(f, s) else { continue }
             let a = f["audioTrack"], n = a["displayName"].string ?? "", own = n.hasSuffix(" original")
             out.append(Whole(tag: Int(tag), form: form, height: f["qualityLabel"].string?.prefixMatch(of: #/[0-9]+/#).flatMap { Int($0.output) } ?? Int(min(f["width"].number ?? 0, f["height"].number ?? 0)), rate: Int(f["fps"].number ?? 0), bits: Int(f["bitrate"].number ?? 0), size: Int(size), seconds: (f["approxDurationMs"].number ?? 0) / 1000,
-                             bright: f["colorInfo"]["transferCharacteristics"].string?.contains("BT709") == false, url: url, head: head.upperBound + 1, index: index, track: a["id"].string.map { Track(id: $0, name: own ? String(n.dropLast(9)) : n, original: own) }))
+                             bright: f["colorInfo"]["transferCharacteristics"].string?.contains("BT709") == false, url: url, head: head.upperBound + 1, index: index, track: a["id"].string.map { Track(id: $0, name: own ? String(n.dropLast(9)) : n, original: own) },
+                             codec: m.firstMatch(of: #/codecs="([^"]+)"/#).map { String($0.output.1) } ?? "", wide: Int(f["width"].number ?? 0), high: Int(f["height"].number ?? 0), loud: f["trackAbsoluteLoudnessLkfs"].number))
         }
         guard !out.isEmpty else { throw Fault.odd() }
         return out
+    }
+    /// What a guest is not given, to be played all the same: the words from the account's own answer, the picture from the files a signed-in television is
+    /// given, open at once (measured 2026-12-29: the first picture after 0.5 s, by YouTube's own page 2.6 to 3.0). The first account that is given it.
+    /// nil: none is, or it is a stream that is on, which has no files.
+    func lent(_ id: String, _ under: [Person]) async throws -> (reel: Reel, list: Playlist)? {
+        for p in under where Session.read(p) != nil {
+            async let files = files(id, p)
+            let r: Reel; do { r = try await known(id, p) } catch { if case .later? = error as? Fault { throw error }; continue }
+            if r.live { return nil }
+            if let f = try? await files, let l = try? Playlist(f, id) { return (r, l) }
+        }
+        return nil
+    }
+    private func files(_ id: String, _ p: Person) async throws -> [Whole] {
+        do { return try await wholes(id, who: p) } catch let e as Fault { if case .changed = e { return try await wholes(id, fresh: true, who: p) }; throw e }
     }
     /// The address with both puzzles answered.
     private func open(_ f: J, _ s: Solver) async throws -> URL? {
@@ -463,12 +507,13 @@ actor YouTube {
 
     func comments(_ token: String, who: Person?) async throws -> Comments {
         let j = try await ask("next", ["continuation": token], who: who)
-        var facts: [String: J] = [:], tools: [String: J] = [:], states: [String: String] = [:]
+        var facts: [String: J] = [:], tools: [String: J] = [:], states: [String: String] = [:], hearts: Set<String> = []
         for m in j["frameworkUpdates"]["entityBatchUpdate"]["mutations"].array {
             let p = m["payload"]; guard let k = m["entityKey"].string else { continue }
             if p["commentEntityPayload"].there { facts[k] = p["commentEntityPayload"] }
             if p["engagementToolbarSurfaceEntityPayload"].there { tools[k] = p["engagementToolbarSurfaceEntityPayload"] }
             if let s = p["engagementToolbarStateEntityPayload"]["likeState"].string { states[k] = s }
+            if p["engagementToolbarStateEntityPayload"]["heartState"].string?.hasPrefix("TOOLBAR_HEART_STATE_HEARTED") == true { hearts.insert(k) }
         }
         var list: [Comment] = [], next: String?
         for i in (j["onResponseReceivedEndpoints"].array + j["onResponseReceivedActions"].array).flatMap({ ($0["appendContinuationItemsAction"].there ? $0["appendContinuationItemsAction"] : $0["reloadContinuationItemsCommand"])["continuationItems"].array }) {
@@ -483,7 +528,8 @@ actor YouTube {
                                 more: thread["replies"].all("continuationCommand").first?["token"].string, answer: tool?.all("createReplyParams").first?.string,
                                 liked: view["toolbarStateKey"].string.flatMap { states[$0] } == "TOOLBAR_LIKE_STATE_LIKED", likesWith: c["toolbar"]["likeCountLiked"].text.trimmingCharacters(in: .whitespaces), like: key("likeCommand"), unlike: key("unlikeCommand"),
                                 change: menu?.first("updateCommentParams").string ?? menu?.first("updateReplyParams").string, deep: menu?.first("updateReplyParams").there == true,
-                                drop: menu?["items"].array.first { $0.first("iconType").string == "DELETE" }?.first("performCommentActionEndpoint")["action"].string))
+                                drop: menu?["items"].array.first { $0.first("iconType").string == "DELETE" }?.first("performCommentActionEndpoint")["action"].string,
+                                own: c["author"]["isCreator"].v as? Bool == true, pinned: view["pinnedText"].there, loved: view["toolbarStateKey"].string.map(hearts.contains) == true ? c["toolbar"]["heartActiveTooltip"].string ?? "❤" : nil))
         }
         let head = j.first("commentsHeaderRenderer")
         let sorts = head["sortMenu"].first("subMenuItems").array.compactMap { s in s["serviceEndpoint"]["continuationCommand"]["token"].string.map { (name: s["title"].text, token: $0) } }
@@ -552,7 +598,8 @@ actor YouTube {
         let sum = paid["purchaseAmountText"].there ? paid["purchaseAmountText"].text : sticker["purchaseAmountText"].text
         guard !said.isEmpty || !sum.isEmpty else { return nil }
         return Line(id: id, author: who["authorName"].text, art: art(who["authorPhoto"]), text: said, paid: sum.isEmpty ? nil : sum, at: at, signs: signs,
-                    channelID: m["authorExternalChannelId"].string, sent: m["timestampUsec"].number.map { $0 / 1e6 })
+                    channelID: m["authorExternalChannelId"].string, sent: m["timestampUsec"].number.map { $0 / 1e6 },
+                    rank: who["authorBadges"].array.lazy.compactMap { $0["liveChatAuthorBadgeRenderer"]["icon"]["iconType"].string }.first { ["OWNER", "MODERATOR"].contains($0) })
     }
     /// Into the chat of a stream that is on, for everybody to see. What YouTube took comes back as a line.
     func say(_ text: String, _ params: String, who: Person) async throws -> Line? {
@@ -776,7 +823,7 @@ actor YouTube {
         for k in ["videoRenderer", "playlistVideoRenderer", "gridVideoRenderer", "compactVideoRenderer"] where x[k].there {
             let r = x[k]; guard let id = r["videoId"].string else { return nil }
             let who = r["ownerText"].there ? r["ownerText"] : r["shortBylineText"], live = r.all("thumbnailOverlayTimeStatusRenderer").contains { $0["style"].string == "LIVE" } || r["badges"].all("style").contains { $0.string == "BADGE_STYLE_TYPE_LIVE_NOW" }
-            let info = r["videoInfo"].there ? r["videoInfo"]["runs"].array.compactMap { $0["text"].string }.filter { $0 != " • " } : [r["shortViewCountText"].there ? r["shortViewCountText"].text : r["viewCountText"].text, r["publishedTimeText"].text]
+            let info = r["videoInfo"].there ? r["videoInfo"]["runs"].array.compactMap { $0["text"].string }.filter { $0 != " • " } : [r["shortViewCountText"].there ? r["shortViewCountText"].text : r["viewCountText"].text, r["publishedTimeText"].text, r["upcomingEventData"]["startTime"].number.map { Self.when(Date(timeIntervalSince1970: $0)) } ?? ""]
             return .video(Video(id: id, title: r["title"].text, channel: who.text, channelID: who["runs"][0]["navigationEndpoint"]["browseEndpoint"]["browseId"].string, length: live ? "" : r["lengthText"].text, info: info.filter { !$0.isEmpty }.joined(separator: "  "), live: live,
                                 face: Self.art(r["channelThumbnailSupportedRenderers"].first("thumbnail")), seen: Self.part(r.all("thumbnailOverlayResumePlaybackRenderer").first?["percentDurationWatched"].number), from: r["navigationEndpoint"]["watchEndpoint"]["startTimeSeconds"].number))
         }
@@ -817,6 +864,11 @@ actor YouTube {
         let face = meta["image"]; if name.isEmpty, face.there, let c = face.first("browseId").string, c.hasPrefix("UC") { home = c; if let n = lines.first?.first?.text { name = n; info.removeAll { $0 == n } } }
         return .video(Video(id: id, title: meta["title"].text, channel: name, channelID: home, length: badge.first { $0.contains(":") } ?? "", info: info.filter { !$0.isEmpty }.joined(separator: "  "), live: live, face: face.first("avatarViewModel")["image"]["sources"].array.last?["url"].string,
                             seen: Self.part(l["contentImage"].all("thumbnailOverlayProgressBarViewModel").first?["startPercent"].number), from: l["rendererContext"].first("watchEndpoint")["startTimeSeconds"].number))
+    }
+    /// «today at 13:00»: the words English as all here, the hours as the Mac has them.
+    static func when(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_" + (Locale.current.region?.identifier ?? "US")); f.dateStyle = .medium; f.timeStyle = .short; f.doesRelativeDateFormatting = true
+        let s = f.string(from: d); return ["Today", "Tomorrow", "Yesterday"].contains(where: s.hasPrefix) ? s.prefix(1).lowercased() + s.dropFirst() : s
     }
     /// Per cent to a share; nothing where nothing was watched.
     private static func part(_ n: Double?) -> Double? { n.flatMap { $0 > 0 ? min(1, $0 / 100) : nil } }

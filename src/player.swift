@@ -35,6 +35,8 @@ import Observation
         return nil
     }
     private(set) var fault: String?
+    /// It has not begun yet: YouTube is asked again until it has. Play pressed meanwhile (`wants`) is kept: then it plays from its beginning, else its first picture stands.
+    private(set) var soon: Soon?
     /// YouTube refused it to a guest: under a sign-in it may play.
     private(set) var barred = false
     private(set) var rate: Float = 1
@@ -72,6 +74,8 @@ import Observation
     @ObservationIgnored private var site: Site?
     @ObservationIgnored private(set) var bySite = false
     @ObservationIgnored private var cause: Error?
+    /// It plays from the files an account was given, since a guest was refused.
+    @ObservationIgnored private(set) var lent = false
     /// The accounts YouTube's own page may be opened under, the best first (library.swift, `lenders`).
     @ObservationIgnored var under: () -> [Person] = { Person.all }
     private var local: URL?
@@ -90,7 +94,7 @@ import Observation
     // MARK: ready ahead
 
     /// The video under the pointer is made ready with its first picture, so that a click finds it waiting.
-    @MainActor private struct Ready { var id: String, reel: Reel, louds: [String: Double], heights: [Int], player: AVPlayer, item: AVPlayerItem }
+    @MainActor private struct Ready { var id: String, reel: Reel, louds: [String: Double], heights: [Int], player: AVPlayer, item: AVPlayerItem, lent = false }
     @ObservationIgnored private var ready: Ready?
     @ObservationIgnored private var making: (id: String, task: Task<Ready, Error>)?
     func prepare(_ v: Video) {
@@ -102,16 +106,25 @@ import Observation
         Task { let r = try? await t.value; if making?.id == v.id { ready = r; making = nil } }
     }
     private func make(_ id: String, fresh: Bool, ahead: Bool = false) async throws -> Ready {
-        let r = try await YouTube.shared.reel(id, fresh: fresh), list = try await YouTube.shared.playlist(r)
+        let r: Reel, list: Playlist; var lent = false
+        // What a guest is refused an account may still have; while the guest is known to be shut out he is not asked again, that would only last longer.
+        // Not for the pointer passing over a list: an account is asked only for what is opened.
+        if !ahead, await YouTube.shared.isShut, let l = try await YouTube.shared.lent(id, under()) { (r, list) = l; lent = true } else {
+            do { let x = try await YouTube.shared.reel(id, fresh: fresh); (r, list) = (x, try await YouTube.shared.playlist(x)) } catch let e as Fault {
+                switch e { case .shut, .refused: break; default: throw e }
+                guard !ahead, let l = try await YouTube.shared.lent(id, under()) else { throw e }
+                (r, list) = l; lent = true
+            }
+        }
         try Task.checkCancellation()
-        let a = AVURLAsset(url: URL(string: "vidimus://\(id)/list.m3u8")!), l = Loader(list.text(Choice.height))
+        let a = AVURLAsset(url: URL(string: "vidimus://\(id)/list.m3u8")!), l = Loader(list.text(Choice.height), list.files)
         a.resourceLoader.setDelegate(l, queue: Loader.queue)
         objc_setAssociatedObject(a, &Self.keeps, l, .OBJC_ASSOCIATION_RETAIN)          // the asset holds its delegate weakly
         let i = AVPlayerItem(asset: a)
         i.startsOnFirstEligibleVariant = true; i.audioTimePitchAlgorithm = .timeDomain
         if ahead { i.preferredForwardBufferDuration = 4 }                              // a pointer passing over a list must not load it all
         let p = AVPlayer(); p.appliesMediaSelectionCriteriaAutomatically = false; p.isMuted = ahead; p.replaceCurrentItem(with: i)
-        return Ready(id: id, reel: r, louds: list.louds, heights: list.forms.map(\.height), player: p, item: i)
+        return Ready(id: id, reel: r, louds: list.louds, heights: list.forms.map(\.height), player: p, item: i, lent: lent)
     }
     nonisolated(unsafe) private static var keeps: UInt8 = 0
     /// Seconds read ahead. Left to itself AVPlayer reads some five minutes at once, a video that only waits too, and YouTube lets a guest have about
@@ -125,12 +138,12 @@ import Observation
     func open(_ v: Video, at: Double? = nil, rate r: Float? = nil, track t: String? = nil) {
         if video?.id == v.id, fault == nil { if let at { seek(at) }; return }
         leave(on: true); if lapsed { subtitles = true; lapsed = false }
-        video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; fresh = true; free = at == nil; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
+        video = v; asked = .now; most = Choice.height; tries = 0; bySite = false; lent = false; fresh = true; free = at == nil; track = t; picked = t != nil; if let r { chosen = r }; rate = min(Shelf.shared.file(v.id) == nil || t != nil ? 2 : 3, pace)
         start(at: at ?? (remembers() ? Self.unfinished(Places.shared.lately(v.id) ? Places.shared[v.id] : v.from ?? Places.shared[v.id], v) : 0), fresh: false, play: false); mark(from: at)
     }
     private func start(at: Double, fresh: Bool, play go: Bool) {
         guard let v = video else { return }
-        fault = nil; waiting = true; wants = go; local = nil; if go { ahead() }
+        fault = nil; waiting = soon == nil; wants = go; local = nil; if go, soon == nil { ahead() }
         place.seconds = at                       // should it fail before the first picture, the next try begins here too
         work?.cancel()
         work = Task {
@@ -159,7 +172,7 @@ import Observation
                 else { r = try await make(v.id, fresh: fresh) }
                 guard !Task.isCancelled, video?.id == v.id else { return }
                 if ready?.id == v.id { ready = nil }; if making?.id == v.id { making = nil }
-                reel = r.reel; louds = r.louds; heights = r.heights; track = wanted(r.reel); name(r.reel); r.item.preferredForwardBufferDuration = Self.store
+                reel = r.reel; lent = r.lent; louds = r.louds; heights = r.heights; track = wanted(r.reel); name(r.reel); r.item.preferredForwardBufferDuration = Self.store
                 // A jump asked for while it was being fetched counts.
                 take(r.player, r.item, at: r.reel.live ? 0 : place.seconds)
                 if track != nil { voice() }
@@ -172,6 +185,7 @@ import Observation
     /// As it is called in the preferred language, for the system's panel.
     func call(_ t: String) { video?.title = t; tell() }
     private func take(_ p: AVPlayer, _ i: AVPlayerItem, at: Double) {
+        if soon != nil { soon = nil; if wants { ahead() } }
         drop(standing: turning || small); av = p; item = i; surface.show(p, over: turning); turning = false; level()
         p.allowsExternalPlayback = false
         watchers = [
@@ -195,7 +209,7 @@ import Observation
             let r: Reel; do { r = try await YouTube.shared.known(id, p) } catch let e as Fault { if case .signedOut = e { last = e; continue }; throw e }
             guard let jar = await Jar.of(p) else { continue }
             guard !Task.isCancelled, video?.id == id else { throw CancellationError() }
-            drop(); reel = r; track = wanted(r); name(r)
+            soon = nil; drop(); reel = r; track = wanted(r); name(r)
             unshrink(); surface.show(nil)          // the page has no small window
             settle(); let s = Site(id, jar: jar, at: r.live ? 0 : place.seconds, play: wants, rate: rate, volume: muted ? 0 : volume, track: track ?? r.tracks.first(where: \.original)?.id, live: r.live, most: Choice.height)
             s.told = { [weak self] in self?.hear($0) }; s.key = { [weak self] in self?.toggle() }
@@ -233,7 +247,7 @@ import Observation
         work?.cancel(); cueWork?.cancel(); marking?.cancel(); if !on { unshrink() }; keep()
         // Without a picture under it the system shuts its small window at once.
         let held = on && small; drop(standing: held)
-        video = nil; reel = nil; local = nil; cues = []; fault = nil; playing = false; waiting = false; wants = false; ended = false; height = 0; took = 0; track = nil; louds = [:]; worded = nil; picked = false; inFile = []; savedWords = []; heights = []; gaps = []; gap = nil; offers = false; undoes = nil; partial = false; lacking = nil; turning = false
+        video = nil; reel = nil; local = nil; cues = []; fault = nil; soon = nil; playing = false; waiting = false; wants = false; ended = false; height = 0; took = 0; track = nil; louds = [:]; worded = nil; picked = false; inFile = []; savedWords = []; heights = []; gaps = []; gap = nil; offers = false; undoes = nil; partial = false; lacking = nil; turning = false
         place.seconds = 0; place.length = 0; place.from = 0; place.loaded = 0; place.line = ""
         if !held { surface.show(nil) }; tell()
     }
@@ -298,6 +312,12 @@ import Observation
     private func finished() { if loops, wants { ended = true; play(); return }; let on = wants; ended = true; undoes = nil; wants = false; playing = false; keep(); tell(); if on { after?() } }
     /// The address may have died of age, or the line dropped: three more tries from the same place, then it is said.
     private func broke(_ e: Error?) {
+        if case .later(let s)? = e as? Fault, video?.id == s.video.id {
+            soon = s; waiting = false; playing = false; tries = 0; bySite = false
+            if var v = video { if v.title.isEmpty { v.title = s.video.title }; v.channel = s.video.channel; v.channelID = s.video.channelID; video = v }; tell()
+            work = Task { try? await Task.sleep(for: .seconds(s.pause)); guard !Task.isCancelled else { return }; start(at: 0, fresh: false, play: wants) }
+            return
+        }
         var final = tries >= (bySite ? 1 : 3)          // the page has already waited 25 s by itself
         switch e as? Fault { case .refused, .shut, .changed: final = true; default: break }
         guard video != nil, !final else {
@@ -307,7 +327,7 @@ import Observation
             if video != nil, !off, !bySite, Person.all.contains(where: { Session.read($0) != nil }) { bySite = true; cause = e; tries = 0; start(at: place.seconds, fresh: false, play: wants); return }
             if site != nil { drop() }; if small, av == nil { unshrink(); surface.show(nil) }
             barred = switch e as? Fault { case .refused, .shut: true; default: false }
-            fault = off ? "No connection." : (e as? Fault)?.localizedDescription ?? "The video stopped."; waiting = false; playing = false; tell(); return
+            soon = nil; fault = off ? "No connection." : (e as? Fault)?.localizedDescription ?? "The video stopped."; waiting = false; playing = false; tell(); return
         }
         tries += 1; let at = place.seconds, still = wants, pause = Double(tries)
         waiting = true
@@ -378,8 +398,8 @@ import Observation
 
     // MARK: what is done by hand
 
-    func play() { wants = true; ahead(); if fault != nil { again(); return }; if ended { ended = false; seek(0, byHand: false) }; site?.play(); av?.playImmediately(atRate: rate) }
-    func pause() { wants = false; site?.pause(); av?.pause(); keep() }
+    func play() { if soon != nil { wants = true; return }; wants = true; ahead(); if fault != nil { again(); return }; if ended { ended = false; seek(0, byHand: false) }; site?.play(); av?.playImmediately(atRate: rate) }
+    func pause() { wants = false; if soon != nil { return }; site?.pause(); av?.pause(); keep() }
     /// Stopped by something else than a hand (the Mac slept): one press goes on.
     private var stopped: Bool { av?.timeControlStatus == .paused && item?.status == .readyToPlay }
     func toggle() { guard video != nil else { return }; if fault != nil { wants = true; again() } else if wants && !ended && !stopped { pause() } else { play() } }

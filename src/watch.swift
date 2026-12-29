@@ -127,35 +127,43 @@ struct Controls: View {
     /// Where there is no video on that side the button stays in its place, dim.
     private func step(_ n: String, _ icon: String, _ d: Int) -> some View { let there = lib.neighbour(d) != nil; return button(n, icon, 14, dim: !there) { lib.step(video: d) }.disabled(!there) }
     var body: some View {
-        @Bindable var player = lib.player
         HStack(spacing: c(12)) {
-            if lib.queue != nil { step("Previous" + Keys.shared.hint(.previous), "backward.end.fill", -1) }
-            button((player.playing && !player.ended ? "Pause" : "Play") + Keys.shared.hint(.play), player.ended ? "arrow.counterclockwise" : player.playing ? "pause.fill" : "play.fill", 19) { player.toggle() }
-            if lib.queue != nil { step("Next" + Keys.shared.hint(.next), "forward.end.fill", 1) }
-            if player.live { Button { player.seek(player.place.length) } label: { HStack(spacing: 5) { LiveDot(); Text("Live").font(.system(size: c(12), weight: .semibold)) }.frame(height: c(36)).contentShape(Rectangle()) }.buttonStyle(.plain).hand().help("Go to Live") } else { Clock() }
-            Timeline(chapters: w.chapters, heat: w.page?.heat ?? [], held: $held)
-            if !player.live { Clock(whole: true) }
-            Menu { ForEach(player.speeds, id: \.self) { r in Toggle(Player.name(r), isOn: Binding(get: { player.rate == r }, set: { _ in player.speed(r) })) } } label: { Text(Player.name(player.rate)).font(.system(size: c(13), weight: .semibold).monospacedDigit()) }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Speed")
-            if !player.tracks.isEmpty {
-                Menu { ForEach(player.tracks) { t in Toggle(t.name, isOn: Binding(get: { player.track == t.id || (player.track == nil && t.original) }, set: { _ in player.hear(t) })) } } label: { Image(systemName: "person.wave.2.fill").font(.system(size: c(14), weight: .medium)).opacity(player.track == nil ? 0.55 : 1).frame(width: c(28), height: c(36)).contentShape(Rectangle()) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Audio Track").accessibilityLabel("Audio Track")
-            }
-            // A press turns them on and off; held, or by the right button, it opens the languages.
-            if player.hasSubtitles {
-                Menu { SubtitleMenu(player: player) } label: { Image(systemName: player.subtitles ? "captions.bubble.fill" : "captions.bubble").font(.system(size: c(15), weight: .medium)).opacity(player.subtitles ? 1 : 0.55).frame(width: c(28), height: c(36)).contentShape(Rectangle()) } primaryAction: { player.subtitles.toggle() }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Subtitles" + Keys.shared.hint(.subtitles)).accessibilityLabel("Subtitles")
-            }
-            if !w.chapters.isEmpty { button("Chapters", "list.bullet", dim: !w.marking) { withAnimation(Motion.move) { w.marking.toggle() } } }
-            Loudness(value: player.volume, muted: player.muted, size: bar, keys: Keys.shared.hint(.mute), ink: AnyShapeStyle(.white), mute: { player.hush() }, loud: { player.loud($0) }, held: $held)
-            if lib.whole {
-                let v = w.video, on = lib.liked(v.id)
-                button(on ? "Remove Like" : "Like", on ? "hand.thumbsup.fill" : "hand.thumbsup", dim: !on, soft: true) { lib.like(v) }
-                button("Comments", lib.side && !w.marking ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right", 14, dim: !lib.side || w.marking) { withAnimation(Motion.move) { if w.marking { w.marking = false; lib.side = true } else { lib.side.toggle() } } }
-            }
+            if let s = player.soon { coming(s) } else { whole(player) }
             button("Full Screen" + Keys.shared.hint(.full), lib.whole ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 14) { lib.whole.toggle() }
         }
         .foregroundStyle(.white).padding(.horizontal, 16).frame(height: c(46)).glassEffect(.regular, in: Capsule()).environment(\.colorScheme, .dark)
+    }
+    /// It has not begun: when it does, and Play, which pressed beforehand is kept until then.
+    @ViewBuilder private func coming(_ s: Soon) -> some View {
+        button((player.wants ? "Pause" : "Play") + Keys.shared.hint(.play), player.wants ? "pause.fill" : "play.fill") { player.toggle() }
+        Text(s.start.map { $0 > .now ? "Starts " + YouTube.when($0) : s.why } ?? s.why).font(.system(size: c(13), weight: .medium)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    @ViewBuilder private func whole(_ player: Player) -> some View {
+        @Bindable var player = player
+        if lib.queue != nil { step("Previous" + Keys.shared.hint(.previous), "backward.end.fill", -1) }
+        button((player.playing && !player.ended ? "Pause" : "Play") + Keys.shared.hint(.play), player.ended ? "arrow.counterclockwise" : player.playing ? "pause.fill" : "play.fill", 19) { player.toggle() }
+        if lib.queue != nil { step("Next" + Keys.shared.hint(.next), "forward.end.fill", 1) }
+        if player.live { Button { player.seek(player.place.length) } label: { HStack(spacing: 5) { LiveDot(); Text("Live").font(.system(size: c(12), weight: .semibold)) }.frame(height: c(36)).contentShape(Rectangle()) }.buttonStyle(.plain).hand().help("Go to Live") } else { Clock() }
+        Timeline(chapters: w.chapters, heat: w.page?.heat ?? [], held: $held)
+        if !player.live { Clock(whole: true) }
+        Menu { ForEach(player.speeds, id: \.self) { r in Toggle(Player.name(r), isOn: Binding(get: { player.rate == r }, set: { _ in player.speed(r) })) } } label: { Text(Player.name(player.rate)).font(.system(size: c(13), weight: .semibold).monospacedDigit()) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Speed")
+        if !player.tracks.isEmpty {
+            Menu { ForEach(player.tracks) { t in Toggle(t.name, isOn: Binding(get: { player.track == t.id || (player.track == nil && t.original) }, set: { _ in player.hear(t) })) } } label: { Image(systemName: "person.wave.2.fill").font(.system(size: c(14), weight: .medium)).opacity(player.track == nil ? 0.55 : 1).frame(width: c(28), height: c(36)).contentShape(Rectangle()) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Audio Track").accessibilityLabel("Audio Track")
+        }
+        // A press turns them on and off; held, or by the right button, it opens the languages.
+        if player.hasSubtitles {
+            Menu { SubtitleMenu(player: player) } label: { Image(systemName: player.subtitles ? "captions.bubble.fill" : "captions.bubble").font(.system(size: c(15), weight: .medium)).opacity(player.subtitles ? 1 : 0.55).frame(width: c(28), height: c(36)).contentShape(Rectangle()) } primaryAction: { player.subtitles.toggle() }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().hand().help("Subtitles" + Keys.shared.hint(.subtitles)).accessibilityLabel("Subtitles")
+        }
+        if !w.chapters.isEmpty { button("Chapters", "list.bullet", dim: !w.marking) { withAnimation(Motion.move) { w.marking.toggle() } } }
+        Loudness(value: player.volume, muted: player.muted, size: bar, keys: Keys.shared.hint(.mute), ink: AnyShapeStyle(.white), mute: { player.hush() }, loud: { player.loud($0) }, held: $held)
+        if lib.whole {
+            let v = w.video, on = lib.liked(v.id)
+            button(on ? "Remove Like" : "Like", on ? "hand.thumbsup.fill" : "hand.thumbsup", dim: !on, soft: true) { lib.like(v) }
+            button("Comments", lib.side && !w.marking ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right", 14, dim: !lib.side || w.marking) { withAnimation(Motion.move) { if w.marking { w.marking = false; lib.side = true } else { lib.side.toggle() } } }
+        }
     }
 }
 /// The languages the subtitles may be read in: as it is spoken, those of the settings this video has, and the rest of what it has.
@@ -278,7 +286,7 @@ struct CommentView: View {
         HStack(alignment: .top, spacing: 10) {
             Face(url: c.art, side: (deep ? 22 : 28) * far)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) { Text(c.author).fontWeight(.semibold).lineLimit(1).pointerStyle(c.channelID == nil ? nil : .link).help(c.channelID == nil ? "" : "Go to Channel").contextMenu { if let i = c.channelID { PlaceMenu(to: .channel(i), name: c.author) } }.onTapGesture { if let i = c.channelID { lib.visit(i) } }.onHover { if let i = c.channelID { lib.nav.point(.screen(.channel(i), c.author), $0) } }; Text(c.when).foregroundStyle(.secondary).lineLimit(1) }.font(.system(size: z(11 * far)))
+                HStack(spacing: 6) { Text(c.author).fontWeight(.semibold).foregroundStyle(c.own ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)).lineLimit(1).pointerStyle(c.channelID == nil ? nil : .link).help(c.channelID == nil ? "" : "Go to Channel").contextMenu { if let i = c.channelID { PlaceMenu(to: .channel(i), name: c.author) } }.onTapGesture { if let i = c.channelID { lib.visit(i) } }.onHover { if let i = c.channelID { lib.nav.point(.screen(.channel(i), c.author), $0) } }; Text(c.when).foregroundStyle(.secondary).lineLimit(1); if c.pinned { Image(systemName: "pin.fill").foregroundStyle(.secondary).help("Pinned").accessibilityLabel("Pinned") } }.font(.system(size: z(11 * far)))
                 Folded(text: c.text, size: 13 * far)
                 HStack(spacing: 14) {
                     if w.who != nil, c.like != nil {
@@ -286,6 +294,7 @@ struct CommentView: View {
                         Button { w.like(c) } label: { thumb.foregroundStyle(c.liked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).padding(6).contentShape(.rect) }
                             .buttonStyle(.plain).hand().help(c.liked ? "Remove Like" : "Like").accessibilityLabel(c.liked ? "Remove Like" : "Like").padding(-6)
                     } else if !count.isEmpty { thumb }
+                    if let h = c.loved { Image(systemName: "heart.fill").foregroundStyle(red).help(h).accessibilityLabel(h) }
                     if w.who != nil, c.answer != nil { Button("Reply") { withAnimation(Motion.move) { if w.editing != nil { w.edit(nil) }; w.answering = c } }.buttonStyle(.plain).hand() }
                     if c.change != nil { Button("Edit") { w.edit(c) }.buttonStyle(.plain).hand() }
                     if c.drop != nil { Button("Delete") { asked = true }.buttonStyle(.plain).hand().confirmationDialog("Delete the comment?", isPresented: $asked) { Button("Delete", role: .destructive) { w.drop(c) } } }
@@ -310,7 +319,7 @@ struct ChatLine: View {
         HStack(alignment: .top, spacing: 8) {
             Face(url: l.art, side: 20 * far).hand().onTapGesture { if let c = l.channelID { lib.visit(c) } }.onHover { if let c = l.channelID { lib.nav.point(.screen(.channel(c), l.author), $0) } }.help("Go to Channel").contextMenu { if let c = l.channelID { PlaceMenu(to: .channel(c), name: l.author) } }
             // One that was deleted stays, struck out.
-            Text("\(Text(name).fontWeight(.semibold))\(Text(l.paid.map { "  \($0)" } ?? "").fontWeight(.semibold).foregroundStyle(red))  \(gone ? words.strikethrough().foregroundStyle(.secondary) : words)").font(.system(size: z(13 * far))).fixedSize(horizontal: false, vertical: true).help(gone ? "Deleted" : "")
+            Text("\(l.rank == "MODERATOR" ? Text("\(Image(systemName: "wrench.adjustable.fill")) ").foregroundStyle(.secondary) : Text(""))\(Text(name).fontWeight(.semibold).foregroundStyle(l.rank == "OWNER" ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)))\(Text(l.paid.map { "  \($0)" } ?? "").fontWeight(.semibold).foregroundStyle(red))  \(gone ? words.strikethrough().foregroundStyle(.secondary) : words)").font(.system(size: z(13 * far))).fixedSize(horizontal: false, vertical: true).help(gone ? "Deleted" : "")
                 .contextMenu {
                     if w.pen != nil { Button("Reply", systemImage: "arrowshape.turn.up.left") { w.answer(l) } }
                     Button("Copy", systemImage: "doc.on.doc") { clip(l.text) }
