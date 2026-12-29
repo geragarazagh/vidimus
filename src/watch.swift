@@ -1,3 +1,4 @@
+@preconcurrency import Translation
 import SwiftUI
 
 struct Stage: NSViewRepresentable {
@@ -278,6 +279,7 @@ struct CommentView: View {
     @Here private var lib
     var c: Comment, w: Watching, deep = false
     @State private var asked = false
+    @State private var turning: TranslationSession.Configuration?
     @Environment(\.far) private var far
     @Environment(\.flows) private var flows
     private var count: String { let n = c.liked ? c.likesWith : c.likes; return n == "0" ? "" : n }
@@ -287,7 +289,7 @@ struct CommentView: View {
             Face(url: c.art, side: (deep ? 22 : 28) * far)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) { Text(c.author).fontWeight(.semibold).foregroundStyle(c.own ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)).lineLimit(1).pointerStyle(c.channelID == nil ? nil : .link).help(c.channelID == nil ? "" : "Go to Channel").contextMenu { if let i = c.channelID { PlaceMenu(to: .channel(i), name: c.author) } }.onTapGesture { if let i = c.channelID { lib.visit(i) } }.onHover { if let i = c.channelID { lib.nav.point(.screen(.channel(i), c.author), $0) } }; Text(c.when).foregroundStyle(.secondary).lineLimit(1); if c.pinned { Image(systemName: "pin.fill").foregroundStyle(.secondary).help("Pinned").accessibilityLabel("Pinned") } }.font(.system(size: z(11 * far)))
-                Folded(text: c.text, size: 13 * far)
+                Folded(text: w.words(c), size: 13 * far)
                 HStack(spacing: 14) {
                     if w.who != nil, c.like != nil {
                         // The place to press is larger than the small sign, with nothing moved by it.
@@ -296,6 +298,9 @@ struct CommentView: View {
                     } else if !count.isEmpty { thumb }
                     if let h = c.loved { Image(systemName: "heart.fill").foregroundStyle(red).help(h).accessibilityLabel(h) }
                     if w.who != nil, c.answer != nil { Button("Reply") { withAnimation(Motion.move) { if w.editing != nil { w.edit(nil) }; w.answering = c } }.buttonStyle(.plain).hand() }
+                    if let t = c.turn {
+                        Button { if w.turned.remove(c.id) != nil { return }; if w.said[c.id] != nil { w.turned.insert(c.id) } else if turning == nil { turning = .init(source: Interpreter.tongue(t.from), target: Interpreter.tongue(t.to)) } } label: { HStack(spacing: 4) { Text(w.turned.contains(c.id) ? "Show Original" : "Translate"); if turning != nil { ProgressView().controlSize(.mini) } } }.buttonStyle(.plain).hand()
+                    }
                     if c.change != nil { Button("Edit") { w.edit(c) }.buttonStyle(.plain).hand() }
                     if c.drop != nil { Button("Delete") { asked = true }.buttonStyle(.plain).hand().confirmationDialog("Delete the comment?", isPresented: $asked) { Button("Delete", role: .destructive) { w.drop(c) } } }
                     if c.replies > 0, c.more != nil { Button { w.unfold(c) } label: { HStack(spacing: 4) { Text(c.replies == 1 ? "1 reply" : "\(c.replies) replies"); if w.asking.contains(c.id), w.answers[c.id] == nil { ProgressView().controlSize(.mini) } else { Image(systemName: w.answers[c.id] == nil ? "chevron.down" : "chevron.up") } } }.buttonStyle(.plain).hand() }
@@ -304,6 +309,13 @@ struct CommentView: View {
                 if let l = w.answers[c.id] { VStack(alignment: .leading, spacing: 12) { ForEach(l) { CommentView(c: $0, w: w, deep: true) } }.padding(.top, 8).transition(.room) }
             }
             Spacer(minLength: 0)
+        }
+        // The Mac's own translator; a language it has yet to fetch it asks about by itself.
+        .translationTask(turning) { s in
+            nonisolated(unsafe) let s = s
+            do { w.said[c.id] = try await s.translate(c.text).targetText; w.turned.insert(c.id) }
+            catch { if !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled { Word.shared.say("The comment could not be translated.") } }
+            turning = nil
         }
     }
 }

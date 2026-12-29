@@ -165,10 +165,11 @@ extension Player {
     /// What is the player's own; the rest (the whole screen, the neighbours of a list) is the window's.
     @discardableResult func does(_ s: Shortcut) -> Bool {
         let v = s.value ?? s.act.usual ?? 0
+        // A jump is of so many seconds of watching, as on YouTube: at 2× five of them are ten of the film.
         switch s.act {
         case .speed: turn(Float(v)); case .faster: faster(Float(v)); case .slower: faster(-Float(v))
         case .louder: louder(Float(v / 100)); case .quieter: louder(-Float(v / 100)); case .mute: hush()
-        case .play: toggle(); case .ahead: skip(v); case .back: skip(-v); case .end: seek(place.length)
+        case .play: toggle(); case .ahead: skip(v * Double(rate)); case .back: skip(-v * Double(rate)); case .end: seek(place.length)
         case .frame: frame(1); case .unframe: frame(-1)
         case .subtitles: if hasSubtitles { subtitles.toggle() }
         case .small: shrink(); case .show: called += 1

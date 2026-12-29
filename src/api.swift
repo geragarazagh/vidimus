@@ -123,6 +123,9 @@ struct Comment: Hashable, Identifiable, Sendable {
     var change: String? = nil, deep = false, drop: String? = nil
     /// Written by the author of the video; pinned by them; given their heart (whose: YouTube's own words, «❤ by @name»).
     var own = false, pinned = false, loved: String? = nil
+    /// Written in none of the preferred languages, and the Mac can put it into one of them.
+    var turn: Turn? = nil
+    struct Turn: Hashable, Sendable { var from: String, to: String }
 }
 struct Comments: Sendable { var list: [Comment], next: String?, count: String, sorts: [(name: String, token: String)], write: String? }
 /// A line of a stream's chat. `at`: its second of the video, in a past stream; `sent`: when it was written; `gone`: deleted since.
@@ -531,6 +534,11 @@ actor YouTube {
                                 drop: menu?["items"].array.first { $0.first("iconType").string == "DELETE" }?.first("performCommentActionEndpoint")["action"].string,
                                 own: c["author"]["isCreator"].v as? Bool == true, pinned: view["pinnedText"].there, loved: view["toolbarStateKey"].string.map(hearts.contains) == true ? c["toolbar"]["heartActiveTooltip"].string ?? "❤" : nil))
         }
+        let tongues = list.map { Interpreter.spoken($0.text) }; var ways: [String: Comment.Turn] = [:]
+        for l in Set(tongues.compactMap(\.self)) where !Choice.languages.contains(where: { Tongue.base($0) == Tongue.base(l) }) {
+            for to in Choice.languages where await Interpreter.knows(l, to) != nil { ways[l] = Comment.Turn(from: l, to: to); break }
+        }
+        for (i, l) in tongues.enumerated() { list[i].turn = l.flatMap { ways[$0] } }
         let head = j.first("commentsHeaderRenderer")
         let sorts = head["sortMenu"].first("subMenuItems").array.compactMap { s in s["serviceEndpoint"]["continuationCommand"]["token"].string.map { (name: s["title"].text, token: $0) } }
         return Comments(list: list, next: next, count: head["countText"]["runs"][0]["text"].string ?? "", sorts: sorts, write: head.all("createCommentParams").first?.string)

@@ -1,3 +1,4 @@
+import NaturalLanguage
 import CryptoKit
 import SwiftUI
 @preconcurrency import Translation
@@ -49,6 +50,13 @@ enum Interpreter {
     /// nil: it does not know this pair; false: its languages are still to be fetched.
     nonisolated static func knows(_ from: String, _ to: String) async -> Bool? {
         switch await LanguageAvailability().status(from: tongue(from), to: tongue(to)) { case .installed: true; case .supported: false; default: nil }
+    }
+    /// The language of a few written words; names, links and times say nothing of it. Where they are too few to tell, Latin letters are taken for English,
+    /// the language most of YouTube writes in; nil: no letters to go by.
+    nonisolated static func spoken(_ s: String) -> String? {
+        let t = s.replacing(#/(@|https?:)\S+/#, with: " "), r = NLLanguageRecognizer(); r.processString(t)
+        if let (l, sure) = r.languageHypotheses(withMaximum: 1).first, sure > 0.5 { return Tongue.base(l.rawValue) }
+        return t.unicodeScalars.lazy.filter { $0.properties.isAlphabetic && $0.value < 0x250 }.prefix(3).count == 3 ? "en" : nil
     }
     nonisolated static func has(_ from: Locale.Language, _ to: Locale.Language) async -> Bool { await LanguageAvailability().status(from: from, to: to) == .installed }
     /// Lines of speech are cut where the screen ends and not where the thought does, and a piece of a sentence is translated badly: so they go by sentences.

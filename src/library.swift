@@ -887,6 +887,10 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
     var hasChat: Bool { page.map { $0.chat != nil } ?? player.reel.map { $0.live || $0.wasLive } ?? video.live }
     private(set) var heard = false          // the chat has answered
     var answering: Comment?
+    /// The comments put into another language: the words, kept, and those that stand so now.
+    var said: [String: String] = [:]
+    var turned: Set<String> = []
+    func words(_ c: Comment) -> String { turned.contains(c.id) ? said[c.id] ?? c.text : c.text }
     private(set) var editing: Comment?      // one's own, being written anew in the same field
     func edit(_ c: Comment?) {
         if c != nil, editing == nil { before = draft }
@@ -907,7 +911,7 @@ enum Doom: Hashable, Identifiable { case deck(Deck, Person), account(Person), pa
         Task {
             defer { sending = false; Store.shared.changing -= 1 }
             do {
-                try await YouTube.shared.rewrite(t, key, deep: c.deep, who: who)
+                try await YouTube.shared.rewrite(t, key, deep: c.deep, who: who); said[c.id] = nil; turned.remove(c.id)
                 withAnimation(Motion.move) { draft = before; before = ""; editing = nil; if let i = comments.firstIndex(where: { $0.id == c.id }) { comments[i].text = t }; for k in answers.keys { if let i = answers[k]?.firstIndex(where: { $0.id == c.id }) { answers[k]?[i].text = t } } }
             } catch { Library.front.failed(error) }
         }
