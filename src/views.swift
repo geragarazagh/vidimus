@@ -618,6 +618,7 @@ struct PostRow: View {
 struct NewsRow: View {
     @Here private var lib
     var n: News
+    private var film: Screen? { n.url.flatMap(Library.film) }
     @Environment(\.room) private var room
     @State private var over = false
     var body: some View {
@@ -659,7 +660,16 @@ struct NewsRow: View {
         .onTapGesture { lib.read(n, aside: NSEvent.modifierFlags.contains(.command)) }
         .onHover { on in
             withAnimation(Motion.hover) { over = on }
-            if let s = n.url.flatMap(Library.film) { lib.nav.point(.screen(s, n.text), on) }
+            // A thing, not a screen: ⌘ with the left button is this row's own press, which tells that it was read.
+            if let s = film { lib.nav.point(.thing(s, n.text), on) }
+        }
+        // By the middle button the tab is opened by the window; it is read all the same.
+        .onChange(of: lib.leaves.count) { was, now in
+            if over, now > was, let film, lib.leaves.contains(where: { $0.screen == film }),
+                case .part(let p, _) = lib.screen
+            {
+                Store.shared.read(n, p)
+            }
         }
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityValue(
             n.fresh ? "New" : ""

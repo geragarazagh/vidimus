@@ -166,7 +166,10 @@ struct Root: View {
         for l in Library.all {
             let live =
                 switch l.screen {
-                case .list, .part(_, .notifications): true
+                case .list: true
+                // Asking for them makes them seen: only where one looks.
+                case .part(_, .notifications):
+                    l === lib && Desk.shared.frame(l).map { $0.window.isVisible && !$0.window.isMiniaturized } == true
                 default: false
                 }
             if live, let f = l.shown, f.read < .now - 60, !f.loading { l.refresh() }
