@@ -47,6 +47,45 @@ enum Port {
         print(s)
         exit(0)
     }
+    enum Reply {
+        case say(String)
+        case done  // the app answers with how it stands now
+        case unknown
+    }
+    /// The lines about tabs and about going back and forward, the same in every app.
+    @MainActor static func common(_ w: [String], _ lib: Library) -> Reply {
+        func tab(_ s: String) -> Leaf? {
+            guard let n = Int(s), lib.leaves.indices.contains(n - 1) else { return nil }
+            return lib.leaves[n - 1]
+        }
+        let one = w.count == 2 ? tab(w[1]) : nil
+        switch w.first {
+        case "tabs":
+            let l = lib.leaves.enumerated().map {
+                "\($0 + 1)\t\($1 === lib.leaf ? "*" : " ")\t\(lib.sounds($1) ? "playing" : "still")\t\(lib.name($1))"
+            }
+            return .say(l.joined(separator: "\n"))
+        case "tab", "shut", "double":
+            guard let one else { return .say("!\(w[0]) NUMBER of tabs") }
+            switch w[0] {
+            case "tab": lib.select(one)
+            case "shut": lib.shut(one)
+            default: lib.nav.double(one)
+            }
+        case "move":
+            guard w.count == 3, let t = tab(w[1]), tab(w[2]) != nil else { return .say("!move NUMBER PLACE of tabs") }
+            lib.nav.move(t, to: Int(w[2])! - 1)
+        case "new-tab": lib.nav.new()
+        case "reopen": lib.nav.reopen()
+        case "back": lib.goBack()
+        case "forward": lib.goForward()
+        case "refresh": lib.refresh(asked: true)
+        case "undo": lib.undo.undo()
+        case "redo": lib.undo.redo()
+        default: return .unknown
+        }
+        return .done
+    }
     static func fail(_ s: String) -> Never {
         FileHandle.standardError.write(Data((s + "\n").utf8))
         exit(1)

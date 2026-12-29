@@ -271,8 +271,7 @@ import Observation
     // MARK: the pointer
 
     /// What the pointer stands on: a screen to be opened (the middle button and ⌘ open it aside), a thing of a list,
-    /// which ⌘ marks as in Finder and
-    /// the middle button opens aside, or a tab (the middle button closes it).
+    /// which ⌘ marks as in Finder and the middle button opens aside, or a tab (the middle button closes it).
     enum Pointed: Equatable {
         case screen(Screen, String)
         case thing(Screen, String)

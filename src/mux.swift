@@ -2,22 +2,19 @@ import AVFoundation
 import Foundation
 
 /// Puts what was fetched into one file, nothing encoded again: the picture, the sounds one may choose from, the
-/// subtitles, the chapters, the cover and
-/// who made it. All by AVFoundation (tried in macOS 27.2, 2026-12-27: AV1 in mp4, chapters seen by QuickTime and ffmpeg
-/// alike).
+/// subtitles, the chapters, the cover and who made it. All by AVFoundation (tried in macOS 27.2, 2026-12-27: AV1 in
+/// mp4, chapters seen by QuickTime and ffmpeg alike).
 struct Mux: Sendable {
     /// `base`: where in the video a file begins that has only a stretch of it. AVFoundation reads such a file as if its
-    /// first piece stood at nought, and
-    /// each track's first piece begins at another moment (measured 2026-12-27), so every sample is put back to its
-    /// place.
+    /// first piece stood at nought, and each track's first piece begins at another moment (measured 2026-12-27), so
+    /// every sample is put back to its place.
     struct Source: Sendable { var file: URL, base = CMTime.zero }
     struct Sound: Sendable { var from: Source, lang: String?, name: String? }
     struct Words: Sendable { var cues: [Cue], lang: String }
     struct Facts: Sendable { var title = "", channel = "", text = "", date = "", link = "", cover: Data? = nil }
     var picture: Source?, sounds: [Sound], words: [Words] = [], chapters: [Chapter] = [], facts = Facts()
     /// The stretch of the video that goes in, by its own clock. AVFoundation reads YouTube's whole files twice as long
-    /// as they are (the head tells the
-    /// length and the fragments again), so the end always comes from YouTube.
+    /// as they are (the head tells the length and the fragments again), so the end always comes from YouTube.
     var from: Double, to: Double
 
     private typealias Buffer = CMReadySampleBuffer<CMSampleBuffer.DynamicContent>

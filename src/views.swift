@@ -352,8 +352,7 @@ struct ChannelName: View {
     }
 }
 /// A press opens the window that asks what is to be taken (one Download, and it always asks); what is on its way it
-/// stops, what is
-/// here it shows.
+/// stops, what is here it shows.
 struct DownloadTool: View {
     @Here private var lib
     @Environment(\.part) private var part
@@ -885,8 +884,8 @@ struct Welcome: View {
     }
 }
 /// While words are typed into the search field: all of YouTube, or what is shown. It lies over the page. The system's
-/// own `searchScopes` is a row of the
-/// toolbar that stays when the field is left, empty or not, and moved the whole page by 36 pt.
+/// own `searchScopes` is a row of the toolbar that stays when the field is left, empty or not, and moved the whole page
+/// by 36 pt.
 struct Where: ViewModifier {
     @Here private var lib
     var searching: FocusState<Bool>.Binding

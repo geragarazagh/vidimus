@@ -259,7 +259,7 @@ indirect enum Screen: Codable, Hashable {
     /// The account and all that is kept of it here; at Google nothing changes.
     func remove(_ p: Person) {
         signed.remove(p)
-        Session.remove(p)
+        if !Session.remove(p) { Library.front.notice = "The Keychain has kept the sign-in of \(p.name)." }
         Jar.forget(p)
         Person.remove(p)
         people = Person.cards
@@ -1313,8 +1313,7 @@ enum Doom: Hashable, Identifiable {
         t.own.player.under = { [weak self] in self?.opens ?? [] }
     }
     /// Under whom a video may be shown by YouTube's own page: whoever acts, if that account's history is on, for it is
-    /// then theirs; otherwise those whose history is
-    /// off, the first first.
+    /// then theirs; otherwise those whose history is off, the first first.
     private var lenders: [Person] {
         // Only one of whom it is known: an account just signed in has not been asked yet.
         // Not a channel besides an account's own: the page would open under the account's own, and into its history.
@@ -1470,8 +1469,7 @@ enum Doom: Hashable, Identifiable {
         let s = Shelf.shared
         let on = Set(s.coming.map(\.id))
         // The same film twice, in a playlist's folder and elsewhere: a list has each video once, so the one lying by
-        // itself is the video (its key is the
-        // video's, and two rows of one name may not be) and the others are files.
+        // itself is the video (its key is the video's, and two rows of one name may not be) and the others are files.
         let saved = s.saved.filter { !on.contains($0.id) }
         var had = Set((s.coming.map(\.id) + saved.map(\.id)))
         func row(_ k: String, _ v: Video, _ film: Bool) -> Item {
@@ -1791,10 +1789,9 @@ enum Doom: Hashable, Identifiable {
     // MARK: marked videos, links, Markdown
 
     /// ⌘ and Shift as in a list of Finder's (read off it in macOS 27, 2026-12-26): ⌘ puts one in or out, while
-    /// something is marked; with nothing marked ⌘ opens a tab, as in Safari; Shift takes all from the last
-    /// one pressed to this one, and a second Shift draws the same stretch longer or shorter; what else is marked stays.
-    /// With nothing marked Shift marks
-    /// the one alone, where Finder would begin from the top of the list.
+    /// something is marked; with nothing marked ⌘ opens a tab, as in Safari; Shift takes all from the last one pressed
+    /// to this one, and a second Shift draws the same stretch longer or shorter; what else is marked stays. With
+    /// nothing marked Shift marks the one alone, where Finder would begin from the top of the list.
     func pick(_ v: Video) {
         if picked.contains(v.id) { picked.remove(v.id) } else { picked.insert(v.id) }
         lastPick = v.id
@@ -1987,8 +1984,7 @@ enum Doom: Hashable, Identifiable {
             })
     }
     /// An account whose watch history is on tells YouTube what is watched, as the site does: that it has begun, and
-    /// every forty seconds the stretch seen
-    /// since. YouTube's own page (`bySite`) tells it by itself.
+    /// every forty seconds the stretch seen since. YouTube's own page (`bySite`) tells it by itself.
     @ObservationIgnored private var telling: Task<Void, Never>?
     private func tell() {
         telling?.cancel()

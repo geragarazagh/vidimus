@@ -1,19 +1,16 @@
 // Updates through Sparkle (sparkle-project.org), the usual open source updater for Mac apps.
 //
 // - Once a day the app reads the feed named in Info.plist (SUFeedURL): appcast.xml attached to the newest GitHub
-// release. Nothing about the Mac is sent. A
-//   newer version is shown in Sparkle's window and installed only when Install Update is clicked; nothing is downloaded
-// before that.
+//   release. Nothing about the Mac is sent. A newer version is shown in Sparkle's window and installed only when
+//   Install Update is clicked; nothing is downloaded before that.
 // - `<app>-cli update` is Check for Updates… typed in a terminal: the command itself is the yes, so that one check
-// answers Sparkle's questions by itself
-//   (install) and keeps its steps for the command, which asks for them twice a second (`steps`). Every other check goes
-// to Sparkle's standard window.
+//   answers Sparkle's questions by itself (install) and keeps its steps for the command, which asks for them twice a
+//   second (`steps`). Every other check goes to Sparkle's standard window.
 // - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey) and refused when a signature does not fit.
 // - Sparkle downloads through URLSessionConfiguration.default, which keeps a disk cache and cookies in ~/Library, and
-// it has no setting for that. So before
-//   it starts, the default configuration is swapped for the ephemeral one, memory only. It also leaves its emptied
-// working folders after an install; they are
-//   removed at the next launch, only when no file is left in them.
+//   it has no setting for that. So before it starts, the default configuration is swapped for the ephemeral one, memory
+//   only. It also leaves its emptied working folders after an install; they are removed at the next launch, only when
+//   no file is left in them.
 
 import AppKit
 import Sparkle
@@ -23,10 +20,8 @@ extension URLSessionConfiguration {
 }
 
 /// Sparkle opens «You're up to date» and its errors from a block of the main queue, which then stands until the alert
-/// is closed:
-/// nothing sent there runs, and macOS tells the app of no change of the keyboard layout (27.2, 2026-12-24). Opened from
-/// the run
-/// loop the same alert holds nothing.
+/// is closed: nothing sent there runs, and macOS tells the app of no change of the keyboard layout (27.2, 2026-12-24).
+/// Opened from the run loop the same alert holds nothing.
 private final class Driver: SPUStandardUserDriver {
     private func later(_ act: @escaping @MainActor () -> Void) {
         RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { act() } }
@@ -52,7 +47,15 @@ private final class Driver: SPUStandardUserDriver {
     private var found: String?  // the version that check found
     private var off: String?  // why Sparkle did not start
 
+    /// The feed is in the released app alone: a copy somebody builds would be offered the author's in its own place.
+    private static let fed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
+
     override init() {
+        guard Self.fed else {
+            off = "this copy was built from source"
+            super.init()
+            return
+        }
         let c: AnyClass = URLSessionConfiguration.self
         if let a = class_getClassMethod(c, NSSelectorFromString("defaultSessionConfiguration")),
             let b = class_getClassMethod(c, #selector(URLSessionConfiguration.memoryOnly))
@@ -64,7 +67,7 @@ private final class Driver: SPUStandardUserDriver {
         standard = Driver(hostBundle: .main, delegate: self)
         updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: nil)
         do { try updater.start() } catch {
-            off = error.localizedDescription
+            off = "Sparkle did not start, \(error.localizedDescription)"
             FileHandle.standardError.write(Data("Updates off: \(error)\n".utf8))
         }
     }
@@ -83,7 +86,15 @@ private final class Driver: SPUStandardUserDriver {
         if (try? fm.contentsOfDirectory(atPath: mine.path))?.isEmpty == true { try? fm.removeItem(at: mine) }
     }
 
-    @objc func check() { updater.checkForUpdates() }
+    @objc func check() {
+        if let off {
+            let a = NSAlert()
+            a.messageText = "Updates are off: \(off)."
+            a.runModal()
+        } else {
+            updater.checkForUpdates()
+        }
+    }
 
     /// A found update that waits behind other windows comes to the front with the app.
     static func appOpened() { if AppFolder.test == nil, shared.waiting { shared.check() } }
@@ -96,7 +107,7 @@ private final class Driver: SPUStandardUserDriver {
             check()
             return reply("error", "\(name) already offers an update; its window is in front now.")
         }
-        if let off { return reply("error", "Updates are off (Sparkle did not start: \(off))") }
+        if let off { return reply("error", "Updates are off: \(off).") }
         // Right after a launch Sparkle's own first check runs: the command asks again a few times.
         guard updater.sessionInProgress == false, updater.canCheckForUpdates else {
             return reply("busy", "An update is already being checked or installed; try again in a minute.")

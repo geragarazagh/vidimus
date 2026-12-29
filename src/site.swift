@@ -1,8 +1,7 @@
 import WebKit
 
 /// The cookies of a person for the page below. Google renews the cookies of a session whose page is open and lets the
-/// old ones go stale, so what
-/// it renews is written back at once into the one file the requests read too.
+/// old ones go stale, so what it renews is written back at once into the one file the requests read too.
 @MainActor final class Jar: NSObject, WKHTTPCookieStoreObserver {
     private static var all: [Person: Jar] = [:], filling: [Person: Task<Jar?, Never>] = [:]
     let store = WKWebsiteDataStore.nonPersistent()
@@ -64,9 +63,8 @@ import WebKit
 }
 
 /// The second way to the picture: YouTube's own page under a sign-in, as Safari has it, with everything but the picture
-/// hidden and our own controls
-/// over it. Taken only when a guest is not given the video (its address shut out; an age limit), since it is slower to
-/// begin.
+/// hidden and our own controls over it. Taken only when a guest is not given the video (its address shut out; an age
+/// limit), since it is slower to begin.
 @MainActor final class Site: NSObject, WKNavigationDelegate, WKUIDelegate {
     struct State {
         var at = 0.0, from = 0.0, to = 0.0, loaded = 0.0, height = 0, paused = true, starved = false, ended = false,

@@ -80,9 +80,8 @@ struct Playlist: Sendable {
 
 extension Playlist {
     /// The same list out of the whole files. All heights in one form, for AVPlayer goes from height to height without a
-    /// break only so: AV1 where the Mac
-    /// has it in its chip and the video has it as high as the other, else H.264. VP9 lies there in WebM, which
-    /// AVFoundation does not read.
+    /// break only so: AV1 where the Mac has it in its chip and the video has it as high as the other, else H.264. VP9
+    /// lies there in WebM, which AVFoundation does not read.
     init(_ all: [YouTube.Whole], _ id: String) throws {
         func tall(_ f: YouTube.Whole.Form) -> [Int: YouTube.Whole] {
             all.filter { $0.form == f && !$0.bright && (1...2160).contains($0.height) }.reduce(into: [:]) { d, w in
@@ -129,8 +128,7 @@ extension Playlist {
 }
 
 /// Hands our own list to AVPlayer under the address vidimus://ID; the pieces themselves it takes from YouTube. Of the
-/// whole files a list of pieces is made
-/// when the player asks for it, so only the heights it plays are looked into.
+/// whole files a list of pieces is made when the player asks for it, so only the heights it plays are looked into.
 final class Loader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
     let text: String, files: [String: YouTube.Whole]
     static let queue = DispatchQueue(label: "loader")

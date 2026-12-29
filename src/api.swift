@@ -1,9 +1,8 @@
 import Foundation
 import NaturalLanguage
 // YouTube as this app needs it. The lists, likes and comments of an account go through its own sign-in (Session); the
-// picture, search and
-// channels are asked as a guest, who gets the full height of a video, while a signed-in web client gets less (measured
-// 2026-12-25).
+// picture, search and channels are asked as a guest, who gets the full height of a video, while a signed-in web client
+// gets less (measured 2026-12-25).
 
 struct Video: Codable, Hashable, Identifiable, Sendable {
     var id: String, title: String
@@ -83,8 +82,7 @@ enum Tab: String, Sendable, CaseIterable {
     }
 }
 /// What YouTube says of a row besides the row: `set`, its number in a playlist, by which it is moved and taken out; the
-/// keys to «Not interested»,
-/// «Don't recommend channel» and «Remove from watch history».
+/// keys to «Not interested», «Don't recommend channel» and «Remove from watch history».
 struct Note: Hashable, Sendable { var set: String?, hide: String?, mute: String?, forget: String? }
 /// One way to narrow a search, as YouTube offers it for these words; `key` holds the ones already on.
 struct Sieve: Hashable, Sendable { var name: String, key: String?, on: Bool }
@@ -377,8 +375,8 @@ actor YouTube: Wire {
     /// YouTube has just shut the guest out: nothing is asked ahead, it would only last longer.
     var isShut: Bool { shutAt > .now - 600 }
     /// What a video tells of itself, its description and its subtitles, without the video. While the guest is shut out
-    /// it comes through a sign-in; the
-    /// video itself does not: its pieces are answered with 403 there, the puzzle solved or not (measured 2026-12-26).
+    /// it comes through a sign-in; the video itself does not: its pieces are answered with 403 there, the puzzle solved
+    /// or not (measured 2026-12-26).
     func facts(_ id: String) async throws -> Reel {
         if let r = reels[id], r.until > .now { return r }
         if !isShut { do { return try await reel(id) } catch Fault.shut {} }
@@ -400,8 +398,8 @@ actor YouTube: Wire {
         if state["status"].string == "LIVE_STREAM_OFFLINE" {
             let s = state["liveStreamability"]["liveStreamabilityRenderer"]
             let slate = s["offlineSlate"]["liveStreamOfflineSlateRenderer"]
-            throw (
-                Soon(
+            throw
+                (Soon(
                     video: Video(
                         id: id, title: d["title"].text, channel: d["author"].text, channelID: d["channelId"].string),
                     text: d["shortDescription"].text,
@@ -547,8 +545,7 @@ actor YouTube: Wire {
     private static let tellyAgent =
         "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
     /// Asked as YouTube's app for televisions, as yt-dlp does it: to that one a guest's files are given whole. The same
-    /// files asked as the client the
-    /// picture is played by give their first megabyte and then 403 (measured 2026-12-27).
+    /// files asked as the client the picture is played by give their first megabyte and then 403 (measured 2026-12-27).
     func wholes(_ id: String) async throws -> [Whole] {
         do { return try await wholes(id, fresh: false) } catch let e as Fault {
             if case .changed = e { return try await wholes(id, fresh: true) }
@@ -567,8 +564,7 @@ actor YouTube: Wire {
     }
     func wholes(_ id: String, fresh: Bool = false, who: Person?) async throws -> [Whole] {
         // A signed-in television is told by the numbers of another build of the player (yt-dlp's `tv_downgraded`): by
-        // the usual ones it hears
-        // «The page needs to be reloaded».
+        // the usual ones it hears «The page needs to be reloaded».
         let s = try await solver(who == nil ? "player_ias" : "player_ias_tcl", fresh: fresh)
         let v = who == nil ? try await guest() : ""
         // To a guest the television is a Samsung.
@@ -576,7 +572,8 @@ actor YouTube: Wire {
             "clientName": "TVHTML5", "clientVersion": "5.20260707", "deviceMake": "Samsung", "deviceModel": "UKS9800",
             "userAgent": Self.tellyAgent, "osName": "Tizen", "osVersion": "2.4.0", "hl": "en", "visitorData": v,
         ]
-        let j = try await who == nil
+        let j =
+            try await who == nil
             ? post(
                 "player", Self.asking(id, s), client: guestly,
                 headers: ["User-Agent": Self.tellyAgent, "X-Goog-Visitor-Id": v])
@@ -621,10 +618,9 @@ actor YouTube: Wire {
         return out
     }
     /// What a guest is not given, to be played all the same: the words from the account's own answer, the picture from
-    /// the files a signed-in television is
-    /// given, open at once (measured 2026-12-29: the first picture after 0.5 s, by YouTube's own page 2.6 to 3.0). The
-    /// first account that is given it.
-    /// nil: none is, or it is a stream that is on, which has no files.
+    /// the files a signed-in television is given, open at once (measured 2026-12-29: the first picture after 0.5 s, by
+    /// YouTube's own page 2.6 to 3.0). The first account that is given it. nil: none is, or it is a stream that is on,
+    /// which has no files.
     func lent(_ id: String, _ under: [Person]) async throws -> (reel: Reel, list: Playlist)? {
         for p in under where Session.read(p) != nil {
             async let files = files(id, p)
@@ -770,9 +766,8 @@ actor YouTube: Wire {
         c.next = n["continuation"].string
         c.wait = min(5, max(1, (n["timeoutMs"].number ?? 3000) / 1000))
         // «Top chat», which YouTube begins with, leaves out what it takes for unimportant; the second line of its menu
-        // is the whole of it. The key in the
-        // video's own page is a short one the server refuses (400), so it is taken from the chat's first answer
-        // (measured 2026-12-27).
+        // is the whole of it. The key in the video's own page is a short one the server refuses (400), so it is taken
+        // from the chat's first answer (measured 2026-12-27).
         let kinds = j["header"].first("subMenuItems").array
         if kinds.count > 1, kinds[1]["selected"].v as? Bool != true {
             c.all = kinds[1]["continuation"]["reloadContinuationData"]["continuation"].string
@@ -785,8 +780,7 @@ actor YouTube: Wire {
         return c
     }
     /// One thing that happened in a chat. What YouTube takes back stays here, marked; what it held for a check and let
-    /// through later comes as
-    /// a replacement of an empty place.
+    /// through later comes as a replacement of an empty place.
     private static func take(_ a: J, _ at: Double?, into c: inout Chat) {
         if let id = a["removeChatItemAction"]["targetItemId"].string
             ?? a["markChatItemAsDeletedAction"]["targetItemId"].string
@@ -993,11 +987,9 @@ actor YouTube: Wire {
     }
 
     /// YouTube translates titles into the language it is asked in. Nothing is translated into Zulu, so what is asked in
-    /// it brings the titles as their
-    /// authors wrote them; everything else is read from the English answer (measured 2026-12-25). `steady`: the same
-    /// question brings the same list, so
-    /// it is asked in all the languages at once; what is dealt out anew each time is asked for its titles afterwards,
-    /// by their numbers.
+    /// it brings the titles as their authors wrote them; everything else is read from the English answer (measured
+    /// 2026-12-25). `steady`: the same question brings the same list, so it is asked in all the languages at once; what
+    /// is dealt out anew each time is asked for its titles afterwards, by their numbers.
     private func rows(_ end: String, _ body: [String: Any], who: Person?, steady: Bool = true, days: Bool = false)
         async throws -> Rows
     {
@@ -1031,8 +1023,8 @@ actor YouTube: Wire {
         return choose(own, wanted) { names[$0]?[id] } ?? own
     }
     /// The first wanted language there is a translation into. One the author wrote in stops the search as well: a video
-    /// already in the first language is not
-    /// shown in the second. YouTube does not tell that language, so it is read off the title by the system.
+    /// already in the first language is not shown in the second. YouTube does not tell that language, so it is read off
+    /// the title by the system.
     private static func choose(_ own: String, _ wanted: [String], _ said: (String) -> String?) -> String? {
         lazy var spoken: String? = {
             let r = NLLanguageRecognizer()
@@ -1067,8 +1059,8 @@ actor YouTube: Wire {
         ) async -> URLRequest? { nil }
     }
     /// The titles of up to fifty videos at a time in several languages: YouTube makes a passing playlist of any numbers
-    /// it is given, and a playlist is
-    /// told whole beside a video (some 0.4 and 0.7 s, measured 2026-12-27). As a guest, for it is nobody's.
+    /// it is given, and a playlist is told whole beside a video (some 0.4 and 0.7 s, measured 2026-12-27). As a guest,
+    /// for it is nobody's.
     private func titles(_ ids: [String], _ tongues: [String]) async -> [String: [String: String]] {
         var out: [String: [String: String]] = [:]
         for from in stride(from: 0, to: ids.count, by: 50) {

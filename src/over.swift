@@ -11,9 +11,8 @@ struct Gap: Hashable, Sendable { var from: Double, to: Double }
 
 extension YouTube {
     /// From SponsorBlock, an open base people fill by hand (CC BY-NC-SA 4.0: named in About, and never for money). It
-    /// is asked by the first four
-    /// characters of a hash of the number, so what comes back is about some hundred videos and it does not learn which
-    /// one is watched.
+    /// is asked by the first four characters of a hash of the number, so what comes back is about some hundred videos
+    /// and it does not learn which one is watched.
     nonisolated static func gaps(_ id: String) async -> [Gap] {
         let hash = SHA256.hash(data: Data(id.utf8)).prefix(2).map { String(format: "%02x", $0) }.joined()
         var u = URLComponents(string: "https://sponsor.ajay.app/api/skipSegments/" + hash)!
@@ -70,8 +69,7 @@ struct Heat: Shape {
 }
 
 /// Words put into another language by the Mac itself. YouTube's own translations are not to be counted on: it answers
-/// 429 to a guest, to its own page
-/// and with its page's key alike (measured 2026-12-27; yt-dlp's issue 13831).
+/// 429 to a guest, to its own page and with its page's key alike (measured 2026-12-27; yt-dlp's issue 13831).
 enum Interpreter {
     /// YouTube's code to the Mac's.
     static func tongue(_ c: String) -> Locale.Language {
@@ -86,8 +84,7 @@ enum Interpreter {
         }
     }
     /// The language of a few written words; names, links and times say nothing of it. Where they are too few to tell,
-    /// Latin letters are taken for English,
-    /// the language most of YouTube writes in; nil: no letters to go by.
+    /// Latin letters are taken for English, the language most of YouTube writes in; nil: no letters to go by.
     nonisolated static func spoken(_ s: String) -> String? {
         let t = s.replacing(#/(@|https?:)\S+/#, with: " ")
         let r = NLLanguageRecognizer()
@@ -121,8 +118,7 @@ enum Interpreter {
         return out
     }
     /// Between words, by their spaces; where the letters are of a script that has none (Thai, Chinese, Japanese), by
-    /// the system's own knowledge of words,
-    /// a mark staying with the word before it.
+    /// the system's own knowledge of words, a mark staying with the word before it.
     static func pieces(_ s: String) -> [String] {
         s.split(separator: " ").flatMap { w -> [String] in
             guard

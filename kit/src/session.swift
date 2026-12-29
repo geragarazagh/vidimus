@@ -4,8 +4,7 @@ import Synchronization
 // The accounts the app is signed in to, and their sign-ins in the Keychain. Signing in: signin.swift.
 
 /// An account the app is signed in to, one of any number. The id names its files and stands in screens and tabs; what
-/// it is called lies in
-/// accounts.json, in the order they were added, which is the order of the sidebar.
+/// it is called lies in accounts.json, in the order they were added, which is the order of the sidebar.
 struct Person: Codable, Hashable, Identifiable, Sendable {
     let id: String
     init(_ id: String) { self.id = id }
@@ -48,12 +47,10 @@ struct Person: Codable, Hashable, Identifiable, Sendable {
 }
 
 /// The app's own sign-ins, one an account, apart from the browser and from the other app: signing out there does not
-/// touch them. The cookies are made in
-/// the window below, and no page is opened with them afterwards (Google renews the cookies of an open page, and a set
-/// kept elsewhere goes stale and may be
-/// shut out with the whole session); the one that must be, Vidimus's player (site.swift), writes back what is renewed.
-/// They lie in the Keychain, readable by this app alone. Every request asks for them, so what was read is remembered
-/// while the app is open.
+/// touch them. The cookies are made in the window below, and no page is opened with them afterwards (Google renews the
+/// cookies of an open page, and a set kept elsewhere goes stale and may be shut out with the whole session); the one
+/// that must be, Vidimus's player (site.swift), writes back what is renewed. They lie in the Keychain, readable by this
+/// app alone. Every request asks for them, so what was read is remembered while the app is open.
 enum Session {
     static let folder = AppFolder.url  // the app says where
     private static let kept = Mutex<[Person: [String: String]]>([:])
@@ -65,9 +62,10 @@ enum Session {
         kept.withLock { $0[p] = c }
         return c
     }
-    static func remove(_ p: Person) {
+    /// false: the Keychain has kept them.
+    @discardableResult static func remove(_ p: Person) -> Bool {
         kept.withLock { $0[p] = nil }
-        Safe.remove(p.id)
+        return Safe.remove(p.id)
     }
     /// Cookies Google has renewed: the channels of one account share them, and by an old set the others would be signed
     /// out.
@@ -95,12 +93,10 @@ private enum Safe {
         q[kSecReturnData] = true
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
-    static func remove(_ id: String) {
-        if let f = file(id) {
-            try? FileManager.default.removeItem(at: f)
-        } else {
-            SecItemDelete(item(id) as CFDictionary)
-        }
+    static func remove(_ id: String) -> Bool {
+        if let f = file(id) { return (try? FileManager.default.removeItem(at: f)) != nil }
+        let r = SecItemDelete(item(id) as CFDictionary)
+        return r == errSecSuccess || r == errSecItemNotFound
     }
     static func write(_ d: Data, _ id: String) throws {
         if let f = file(id) {

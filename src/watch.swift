@@ -128,9 +128,8 @@ struct Timeline: View {
         .accessibilityAdjustableAction { player.skip($0 == .increment ? 5 : -5) }
     }
     /// Over the pointer, on a card of the same glass as the row under it: the picture of that moment, the chapter, the
-    /// time. As big as the film asks for,
-    /// not the line: a short line made it a stamp with one letter of the name. Always of one size, so it does not jump
-    /// on the way.
+    /// time. As big as the film asks for, not the line: a short line made it a stamp with one letter of the name.
+    /// Always of one size, so it does not jump on the way.
     private func over(_ p: Place, _ x: CGFloat, _ w: CGFloat, _ long: Double, _ start: CGFloat) -> some View {
         let t = p.from + Double(x / w) * long
         let name = chapters.last { $0.at <= t }?.title ?? ""
@@ -1246,8 +1245,7 @@ struct WatchView: View {
         .ignoresSafeArea(edges: whole ? .all : [])
     }
     /// What stands beside the picture, as high as it. The chapters and the chat share one place with a switch over it:
-    /// each at half the height showed a row
-    /// or two, cut at both ends, and seemed to lie over one another.
+    /// each at half the height showed a row or two, cut at both ends, and seemed to lie over one another.
     private func panels(_ chat: Bool, _ high: CGFloat, _ gap: CGFloat) -> some View {
         let list = lib.reeling ? nil : lib.queue
         let both = chat && !w.chapters.isEmpty

@@ -2,15 +2,12 @@ import SwiftUI
 // What the kit asks of the app it is compiled into. The kit names these types and members itself, so the compiler tells
 // what an app lacks; a change to one of them is a change to every app that has the kit.
 //
-// Besides `Library`, below, an app gives:
-//   enum Screen: Hashable          everything a tab can show
-//   class Own                      what the app keeps for one tab; `kept` and `Kept`: what of it a closed tab brings back
-//   struct LeafMenu(t: Leaf)       the app's own lines in a tab's menu
-//   func links(in: String)         the addresses in a text, with what they lead to
-//   enum AppFolder                 id, name, site (the service, in words for people), url (its files), test (or nil)
-//   class Updates                  check(): «Check for Updates…» (updates.swift, or the app's own)
-//   a subclass of Shell            its menus and keys
-//   actor YouTube: Wire            where google.swift and signin.swift are compiled in
+// Besides `Library`, below, an app gives: enum Screen: Hashable          everything a tab can show class Own
+// what the app keeps for one tab; `kept` and `Kept`: what of it a closed tab brings back struct LeafMenu(t: Leaf)
+// the app's own lines in a tab's menu func links(in: String)         the addresses in a text, with what they lead to
+// enum AppFolder                 id, name, site (the service, in words for people), url (its files), test (or nil)
+// class Updates                  check(): «Check for Updates…» (updates.swift, or the app's own) a subclass of Shell
+// its menus and keys actor YouTube: Wire            where google.swift and signin.swift are compiled in
 
 /// One window of the app.
 @MainActor protocol Host: AnyObject, Observable {

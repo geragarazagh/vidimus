@@ -1,12 +1,10 @@
 import SwiftUI
 
 /// How things move, one set for both apps. Measured on Apple's own (macOS 27.2, frame by frame, 2026-12-26): Safari
-/// changes a page and a tab in one
-/// frame; QuickTime's controls come and go in 0.22 s and stay about 3 s after the pointer has stopped. So what is shown
-/// changes at once,
-/// what comes over it fades, and only what changes its place or height moves. The lengths
-/// lie between Apple's own pace (0.22 and 0.3 s), which seemed slow with everything moving at it, and twice as fast
-/// (0.11 and 0.15 s), which was abrupt.
+/// changes a page and a tab in one frame; QuickTime's controls come and go in 0.22 s and stay about 3 s after the
+/// pointer has stopped. So what is shown changes at once, what comes over it fades, and only what changes its place or
+/// height moves. The lengths lie between Apple's own pace (0.22 and 0.3 s), which seemed slow with everything moving at
+/// it, and twice as fast (0.11 and 0.15 s), which was abrupt.
 @MainActor enum Motion {
     static let over = Animation.easeInOut(duration: 0.17)
     static let hover = Animation.easeOut(duration: 0.09)
@@ -31,10 +29,9 @@ extension AnyTransition {
 }
 
 /// A list with a scroll of its own inside a page that scrolls: at its end it stops, and the page under it stands still
-/// while the pointer is on the list.
-/// AppKit hands a scroll that has nowhere to go up the responders, to the first that says it wants it; this one stands
-/// right
-/// above the list, says so and does nothing with it. Laid behind the content of the ScrollView.
+/// while the pointer is on the list. AppKit hands a scroll that has nowhere to go up the responders, to the first that
+/// says it wants it; this one stands right above the list, says so and does nothing with it. Laid behind the content of
+/// the ScrollView.
 struct Holds: NSViewRepresentable {
     private final class Stop: NSResponder {
         override func wantsForwardedScrollEvents(for axis: NSEvent.GestureAxis) -> Bool { axis == .vertical }
@@ -75,18 +72,16 @@ struct Still: NSViewRepresentable {
 }
 
 /// One sign turning into another. Not the system's `.symbolEffect(.replace)`: from the press to the drawn tick it took
-/// 0.73 s, and whatever speed it is
-/// given it does not go under 0.37 s (recorded frame by frame in macOS 27.2, 2026-12-26).
+/// 0.73 s, and whatever speed it is given it does not go under 0.37 s (recorded frame by frame in macOS 27.2,
+/// 2026-12-26).
 extension View {
     func turns(_ icon: String) -> some View { contentTransition(.opacity).animation(Motion.over, value: icon) }
 }
 
 /// A button that is now on or off, as Apple's own (Favorite in Photos and in Music, macOS 27.2, 60 frames a second,
-/// 2026-12-27): the sign is another one in
-/// the next frame and nothing in it moves; what is soft is the light under it, there with the pointer, brighter at the
-/// press and gone in some 0.4 s.
-/// Before it was a fade with a bounce over it; the system's `.replace` shrinks the sign to nothing on the way, for 0.55
-/// s.
+/// 2026-12-27): the sign is another one in the next frame and nothing in it moves; what is soft is the light under it,
+/// there with the pointer, brighter at the press and gone in some 0.4 s. Before it was a fade with a bounce over it;
+/// the system's `.replace` shrinks the sign to nothing on the way, for 0.55 s.
 extension View {
     func becomes(_ icon: String) -> some View {
         contentTransition(.identity).transaction(value: icon) { $0.animation = nil }
@@ -109,8 +104,7 @@ struct Lit: ButtonStyle {
 }
 
 /// How big everything in the window is, as ⌘+ and ⌘− in Safari (small comments are hard to read from afar). The
-/// toolbar, the menus
-/// and the alerts are the system's and keep its size.
+/// toolbar, the menus and the alerts are the system's and keep its size.
 @MainActor @Observable final class Scale {
     static let shared = Scale()
     static let steps: [CGFloat] = [0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -344,9 +338,8 @@ struct Pill: View {
 }
 
 /// The sound: a press silences it, and over it stands a column while the pointer is there. The column is moved by as
-/// much as it is
-/// dragged and never jumps to the pointer (as the sliders of Control Center); it stands over what is above, so nothing
-/// beside it moves.
+/// much as it is dragged and never jumps to the pointer (as the sliders of Control Center); it stands over what is
+/// above, so nothing beside it moves.
 struct Loudness: View {
     // nosemgrep (the names of two keys for a tooltip, not a secret)
     // size: how big the player's row is; keys: named with the sign

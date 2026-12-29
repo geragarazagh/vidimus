@@ -59,8 +59,7 @@ struct LinkItems: View {
 }
 
 /// Words to be read and chosen from, with their links: AppKit's own text, for the hand over a link, the menu of text
-/// (textmenu.swift) and
-/// «Copy Link» in it. SwiftUI's selectable text shows the bar over a link as over any word.
+/// (textmenu.swift) and «Copy Link» in it. SwiftUI's selectable text shows the bar over a link as over any word.
 struct Words: NSViewRepresentable {
     var text: String, size: CGFloat, weight = NSFont.Weight.regular, tint = NSColor.labelColor
     var lines = 0  // 0: all of them

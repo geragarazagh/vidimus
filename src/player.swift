@@ -56,8 +56,7 @@ import Observation
     private(set) var barred = false
     private(set) var rate: Float = 1
     /// The speed chosen in this tab: the next video opened in it goes on so, a new tab begins at the usual one. 3×
-    /// chosen in a downloaded film is
-    /// kept through a stream, which goes to 2×.
+    /// chosen in a downloaded film is kept through a stream, which goes to 2×.
     private(set) var chosen: Float?
     var pace: Float { chosen ?? Choice.speed }
     /// The keys ask for the controls to be seen: counted, so that each time is heard.
@@ -200,9 +199,8 @@ import Observation
     }
     nonisolated(unsafe) private static var keeps: UInt8 = 0
     /// Seconds read ahead. Left to itself AVPlayer reads some five minutes at once, a video that only waits too, and
-    /// YouTube lets a guest have about
-    /// a hundred pieces in one go: past that it answers 401, for a second or for longer (measured 2026-12-26). A minute
-    /// is twenty pieces.
+    /// YouTube lets a guest have about a hundred pieces in one go: past that it answers 401, for a second or for longer
+    /// (measured 2026-12-26). A minute is twenty pieces.
     private static let store = 60.0
 
     // MARK: open and close
@@ -1140,9 +1138,8 @@ import Observation
     /// anew.
     @ObservationIgnored private static var declined: Set<String> = []
     /// The system's question is answered. Its Done says nothing of what was pressed before it: the languages may be on
-    /// their way still, so they are
-    /// waited for, ten minutes, whatever is done with the video meanwhile; the words stand as they were spoken until
-    /// then.
+    /// their way still, so they are waited for, ten minutes, whatever is done with the video meanwhile; the words stand
+    /// as they were spoken until then.
     func fetched() {
         guard let c = lacking, let from = c.source, let to = c.target else {
             lacking = nil

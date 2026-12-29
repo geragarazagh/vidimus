@@ -19,8 +19,7 @@ extension Part {
     }
 }
 /// The rows an account may have, in their order; a row stands there while there is something in it. Watch Later and
-/// Liked always stand: they are where
-/// one saves to, and a queue that empties must not make the others jump.
+/// Liked always stand: they are where one saves to, and a queue that empties must not make the others jump.
 struct Spot: Identifiable {
     var id: String, name: String, icon: String, to: Screen
     @MainActor static func all(_ p: Person) -> [Spot] {

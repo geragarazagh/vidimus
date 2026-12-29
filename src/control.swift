@@ -123,6 +123,11 @@ import AppKit
     private static func answer(_ w: [String]) -> String {
         let p = lib.player
         let rest = w.dropFirst().joined(separator: " ")
+        switch Port.common(w, lib) {
+        case .say(let s): return s
+        case .done: return status
+        case .unknown: break
+        }
         switch w.first {
         case "status": break
         case "update":
@@ -168,9 +173,6 @@ import AppKit
         case "settings":
             Settings.show(keys: rest == "shortcuts")
             return "\(Settings.number)"
-        case "back": lib.goBack()
-        case "forward": lib.goForward()
-        case "refresh": lib.refresh(asked: true)
         case "rows":
             return lib.listed.enumerated().map { n, i in
                 switch i {
@@ -203,11 +205,6 @@ import AppKit
             case .deck(let d): lib.aside(.playlist(d.id), name: d.name)
             default: return "!that row is not opened"
             }
-        case "tabs":
-            return lib.leaves.enumerated().map {
-                "\($0 + 1)\t\($1 === lib.leaf ? "*" : " ")\t\($1.own.player.playing ? "playing" : "still")\t\(lib.name($1))"
-            }.joined(separator: "\n")
-        case "new-tab": lib.nav.new()
         case "windows":
             return Desk.shared.frames.enumerated().map {
                 "\($0 + 1)\t\($1.lib === lib ? "*" : " ")\t\($1.lib.leaves.count) tabs\t\(lib.name($1.lib.leaf))\t\(NSStringFromRect($1.window.frame))\t\($1.window.windowNumber)"
@@ -223,18 +220,6 @@ import AppKit
             }
             Desk.shared.out(lib.leaves[n - 1], of: lib)
         case "merge": Desk.shared.merge(into: lib)
-        case "reopen": lib.nav.reopen()
-        case "double":
-            guard let n = Int(rest), lib.leaves.indices.contains(n - 1) else { return "!double NUMBER of tabs" }
-            lib.nav.double(lib.leaves[n - 1])
-        case "move":
-            guard w.count == 3, let n = Int(w[1]), let m = Int(w[2]), lib.leaves.indices.contains(n - 1),
-                lib.leaves.indices.contains(m - 1)
-            else { return "!move NUMBER PLACE of tabs" }
-            lib.nav.move(lib.leaves[n - 1], to: m - 1)
-        case "tab", "shut":
-            guard let n = Int(rest), lib.leaves.indices.contains(n - 1) else { return "!\(w[0]) NUMBER of tabs" }
-            if w[0] == "tab" { lib.select(lib.leaves[n - 1]) } else { lib.shut(lib.leaves[n - 1]) }
         case "next", "previous":
             guard lib.neighbour(w[0] == "next" ? 1 : -1) != nil else { return "!no \(w[0]) video" }
             lib.step(video: w[0] == "next" ? 1 : -1)
@@ -305,7 +290,6 @@ import AppKit
         case "skip":
             guard p.gap != nil else { return "!no sponsor now" }
             p.pass()
-        case "undo": lib.undo.undo()
         case "markdown-folder":
             if rest == "default" {
                 Choice.notes = nil
@@ -373,6 +357,11 @@ import AppKit
         #endif
         default: return "!unknown: \(w.first ?? "")\n" + help
         }
+        return status
+    }
+    /// How it stands now.
+    private static var status: String {
+        let p = lib.player
         let screen =
             switch lib.screen {
             case .blank: "blank"

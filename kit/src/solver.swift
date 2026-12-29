@@ -2,10 +2,9 @@ import Foundation
 @preconcurrency import JavaScriptCore
 
 /// The addresses of YouTube's whole files (a song for a signed-in listener, a video above 1080p for a download) are
-/// locked by two puzzles whose answers are computed by YouTube's own player script
-/// («n» and the signature). The solver of yt-dlp (folder solver) finds those two functions in the script; here they are
-/// run.
-/// The script has no way out of its JSContext: no files, no network.
+/// locked by two puzzles whose answers are computed by YouTube's own player script («n» and the signature). The solver
+/// of yt-dlp (folder solver) finds those two functions in the script; here they are run. The script has no way out of
+/// its JSContext: no files, no network.
 final class Solver: @unchecked Sendable {  // @unchecked: the context is touched on its own queue only
     let stamp: Int  // the player's «signatureTimestamp»: YouTube is told which player will solve
     let made = Date.now

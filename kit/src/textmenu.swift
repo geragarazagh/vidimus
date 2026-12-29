@@ -3,8 +3,7 @@
 //
 // Why AppKit's menu and not one made here: what people are used to in every other app (Look Up, Translate, the web
 // search, Share, Speech, Services, Writing Tools) is made by AppKit for the text and the system at hand; most of it has
-// no
-// public action to put into a menu of one's own. So the full menu is asked for, and only what does nothing here is
+// no public action to put into a menu of one's own. So the full menu is asked for, and only what does nothing here is
 // taken out.
 
 import AppKit
@@ -98,10 +97,8 @@ import AppKit
     }
 
     /// The click AppKit is asked about: on the selection itself, wherever the pointer is. Asked about a point outside
-    /// it,
-    /// AppKit selects the word there, and the person's selection was gone. No selection, or one scrolled out of sight:
-    /// the
-    /// click as it came, so the word under the pointer, as everywhere on a Mac.
+    /// it, AppKit selects the word there, and the person's selection was gone. No selection, or one scrolled out of
+    /// sight: the click as it came, so the word under the pointer, as everywhere on a Mac.
     private static func event(_ e: NSEvent, onSelectionOf t: NSTextView) -> NSEvent {
         let ranges = t.selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
         guard let r = ranges.first, let last = ranges.last, let w = t.window else { return e }
@@ -143,8 +140,7 @@ import AppKit
 }
 
 /// A text the person writes in. AppKit forgets the switches of Spelling and Grammar and of Substitutions with the view:
-/// here
-/// each one turned by hand is kept, for the next launch and for every such text open now.
+/// here each one turned by hand is kept, for the next launch and for every such text open now.
 class WritingTextView: NSTextView {
     /// Which switches; an app that keeps some of them itself leaves those out.
     class var kept: [String] {
@@ -200,8 +196,7 @@ class WritingTextView: NSTextView {
 
 extension NSTextView {
     /// Transformations ▸ Sentence Case, the one AppKit lacks: every sentence begins with a capital. The rest is left as
-    /// it
-    /// was written, names too; only a text all in capitals is made small first.
+    /// it was written, names too; only a text all in capitals is made small first.
     @objc func sentenceCase(_ sender: Any?) { recase("Sentence Case", Self.sentences) }
 
     /// The chosen text in another case, one undo step. What is no letter but an object in the text (a quote in Ambo's
@@ -242,8 +237,7 @@ extension NSTextView {
     }
 
     /// By hand and not by the system's sentences: those do not end at a line, and a list is lines. Over UTF-16 units,
-    /// one pass: a note
-    /// may be ten million characters long.
+    /// one pass: a note may be ten million characters long.
     nonisolated static func sentences(_ t: String) -> String {
         var u = Array(t.utf16)
         // All in capitals, two of them at least and no small letter: made small first, whatever the words are.

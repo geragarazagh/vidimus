@@ -50,8 +50,7 @@ import WebKit
         if Self.open === self { Self.open = nil }
     }
     /// Google hands over to youtube.com/signin, and that to the site's first page. By then the cookies are made, and
-    /// the page itself is
-    /// not let in: its script would begin to renew them.
+    /// the page itself is not let in: its script would begin to renew them.
     func webView(_: WKWebView, decidePolicyFor r: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard r.isForMainFrame, let u = r.response.url, u.host() == "www.youtube.com", u.path() != "/signin" else {
             return .allow
@@ -72,8 +71,7 @@ import WebKit
             }
             try Session.write(jar, new)
             // Which of its channels, if it has several; then each is an account of its own here. One that is here
-            // already is known by its handle and is only
-            // signed in anew, all of this Google account with it.
+            // already is known by its handle and is only signed in anew, all of this Google account with it.
             var all = (try? await YouTube.shared.channels(new)) ?? []
             if all.count < 2 { all = [try await YouTube.shared.account(new)] }
             func old(_ c: Person.Card) -> Person.Card? {
