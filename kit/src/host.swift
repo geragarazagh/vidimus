@@ -80,7 +80,7 @@ import SwiftUI
 extension Host {
     var picked: Set<String> {
         get { [] }
-        set {}
+        set { _ = newValue }
     }
     var canPickAll: Bool { false }
     func pickAll() {}
@@ -88,7 +88,7 @@ extension Host {
     func removePicked() {}
     var naming: String? {
         get { nil }
-        set {}
+        set { _ = newValue }
     }
     func named(_ s: String) {}
 }
