@@ -125,6 +125,7 @@ import Observation
     private var cues: [Cue] = []
     @ObservationIgnored private var cueWork: Task<Void, Never>?
     @ObservationIgnored private var tries = 0
+    @ObservationIgnored private weak var failed: AVPlayerItem?
     @ObservationIgnored private var asked = Date.now
     private(set) var wants = false  // it is to play, whatever the line does
     /// From the click to the moving picture, for checks.
@@ -164,7 +165,8 @@ import Observation
         // What a guest is refused an account may still have; while the guest is known to be shut out he is not asked
         // again, that would only last longer.
         // Not for the pointer passing over a list: an account is asked only for what is opened.
-        if !ahead, await YouTube.shared.isShut, let l = try await YouTube.shared.lent(id, under()) {
+        if await YouTube.shared.isShut {
+            guard !ahead, let l = try await YouTube.shared.lent(id, under()) else { throw Fault.shut }
             (r, list) = l
             lent = true
         } else {
@@ -301,7 +303,13 @@ import Observation
                 } else if !fresh, let x = ready, x.id == v.id, x.item.status != .failed, x.reel.until > .now {
                     r = x
                 } else if !fresh, let m = making, m.id == v.id {
-                    r = try await m.task.value
+                    // Made ahead it was asked for as a guest alone; opened, an account may be asked too.
+                    do { r = try await m.task.value } catch let e as Fault {
+                        switch e {
+                        case .shut, .refused: r = try await make(v.id, fresh: false)
+                        default: throw e
+                        }
+                    }
                 } else {
                     r = try await make(v.id, fresh: fresh)
                 }
@@ -357,9 +365,10 @@ import Observation
                 let e = i.error
                 let s = i.status
                 Task { @MainActor in
+                    guard let self, self.item === i else { return }  // another video has been opened meanwhile
                     if s == .failed {
-                        self?.broke(e)
-                    } else if s == .readyToPlay, let self {
+                        self.broke(e, i)
+                    } else if s == .readyToPlay {
                         self.tick()
                         if self.seeking, self.target != nil { self.jump() }
                     }
@@ -380,7 +389,7 @@ import Observation
             c.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: i, queue: .main) {
                 [weak self] n in
                 let e = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
-                MainActor.assumeIsolated { self?.broke(e) }
+                MainActor.assumeIsolated { if let self { self.broke(e, i) } }
             },
         ]
         ticker = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 5), queue: .main) { [weak self] _ in
@@ -637,7 +646,12 @@ import Observation
         if on { after?() }
     }
     /// The address may have died of age, or the line dropped: three more tries from the same place, then it is said.
-    private func broke(_ e: Error?) {
+    /// `i`: what has failed; one failure may be told in two ways, and counts once.
+    private func broke(_ e: Error?, _ i: AVPlayerItem? = nil) {
+        if let i {
+            guard i === item, i !== failed else { return }
+            failed = i
+        }
         if let s = e as? Soon, video?.id == s.video.id {
             soon = s
             waiting = false
@@ -668,6 +682,15 @@ import Observation
                 (e as NSError?)?.domain == NSURLErrorDomain
                 && (e as NSError?)?.code != NSURLErrorUserAuthenticationRequired
             if case .offline? = e as? Fault { off = true }
+            // What has not begun is waited for through a line that drops, too.
+            if off, video != nil, let s = soon {
+                tries = 0
+                work = Task {
+                    try? await Task.sleep(for: .seconds(max(15, s.wait)))
+                    if !Task.isCancelled { start(at: 0, fresh: false, play: wants) }
+                }
+                return
+            }
             // What a guest is not given, YouTube's own page under a sign-in may still play.
             if video != nil, !off, !bySite, Person.all.contains(where: { Session.read($0) != nil }) {
                 bySite = true
@@ -694,14 +717,12 @@ import Observation
             return
         }
         tries += 1
-        let at = place.seconds
-        let still = wants
         let pause = Double(tries)
         waiting = true
         work = Task {
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled else { return }
-            start(at: at, fresh: true, play: still)
+            start(at: place.seconds, fresh: true, play: wants)  // as it was left: a pause and a jump meanwhile count
         }
     }
     func again() {

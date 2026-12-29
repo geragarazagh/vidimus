@@ -612,6 +612,7 @@ struct CommentView: View {
                     { if let i = c.channelID { lib.visit(i) } }.onHover {
                         if let i = c.channelID { lib.nav.point(.screen(.channel(i), c.author), $0) }
                     }
+                    .accessibilityLabel(c.own ? "\(c.author), the video’s author" : c.author)
                     Text(c.when).foregroundStyle(.secondary).lineLimit(1)
                     if c.pinned {
                         Image(systemName: "pin.fill").foregroundStyle(.secondary).help("Pinned").accessibilityLabel(
@@ -723,10 +724,12 @@ struct ChatLine: View {
             }
             // One that was deleted stays, struck out.
             Text(
-                "\(l.rank == "MODERATOR" ? Text("\(Image(systemName: "wrench.adjustable.fill")) ").foregroundStyle(.secondary) : Text(""))\(Text(name).fontWeight(.semibold).foregroundStyle(l.rank == "OWNER" ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary)))\(Text(l.paid.map { "  \($0)" } ?? "").fontWeight(.semibold).foregroundStyle(red))  \(gone ? words.strikethrough().foregroundStyle(.secondary) : words)"
+                "\(l.rank == "MODERATOR" ? Text("\(Image(systemName: "wrench.adjustable.fill")) ").foregroundStyle(.secondary) : Text(""))\(Text(name).fontWeight(.semibold))\(Text(l.paid.map { "  \($0)" } ?? "").fontWeight(.semibold).foregroundStyle(red))  \(gone ? words.strikethrough().foregroundStyle(.secondary) : words)"
             ).font(.system(size: z(13 * far))).fixedSize(horizontal: false, vertical: true).help(gone ? "Deleted" : "")
                 .contextMenu {
-                    if w.pen != nil { Button("Reply", systemImage: "arrowshape.turn.up.left") { w.answer(l) } }
+                    if w.talk.pen != nil {
+                        Button("Reply", systemImage: "arrowshape.turn.up.left") { w.talk.answer(l) }
+                    }
                     Button("Copy", systemImage: "doc.on.doc") { clip(l.text) }
                     if let c = l.channelID {
                         Divider()
@@ -737,8 +740,8 @@ struct ChatLine: View {
         }
         .contentShape(.rect)
         .overlay(alignment: .topTrailing) {
-            if over, w.pen != nil {
-                Button("Reply", systemImage: "arrowshape.turn.up.left") { w.answer(l) }.labelStyle(.iconOnly)
+            if over, w.talk.pen != nil {
+                Button("Reply", systemImage: "arrowshape.turn.up.left") { w.talk.answer(l) }.labelStyle(.iconOnly)
                     .buttonStyle(.plain).font(.system(size: z(11 * far))).frame(width: z(24), height: z(20)).background(
                         .regularMaterial, in: RoundedRectangle(cornerRadius: 6)
                     ).hand().help("Reply").transition(.opacity)
@@ -756,7 +759,7 @@ struct ChatLine: View {
     /// The name leads to the channel.
     private var name: AttributedString {
         var a = AttributedString(l.author)
-        a.foregroundColor = .secondary
+        a.foregroundColor = l.rank == "OWNER" ? .accentColor : .secondary
         if let c = l.channelID { a.link = URL(string: "vidimus-channel:" + c) }
         return a
     }
@@ -870,26 +873,28 @@ struct Discussion: View {
 }
 
 struct ChatView: View {
-    @Bindable var w: Watching
+    var w: Watching
     @Environment(\.far) private var far
     @FocusState private var typing: Bool
     var body: some View {
-        VStack(spacing: 0) {
-            if w.chat.isEmpty {
-                Group { if w.heard { Color.clear } else { ProgressView() } }.frame(
+        let talk = w.talk
+        return VStack(spacing: 0) {
+            if talk.lines.isEmpty {
+                Group { if w.talk.heard { Color.clear } else { ProgressView() } }.frame(
                     maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) { ForEach(w.chat) { ChatLine(l: $0, w: w) } }.padding(
-                        .horizontal, 14
-                    ).padding(.bottom, 12).background { Holds() }
+                    LazyVStack(alignment: .leading, spacing: 8) { ForEach(w.talk.lines) { ChatLine(l: $0, w: w) } }
+                        .padding(
+                            .horizontal, 14
+                        ).padding(.bottom, 12).background { Holds() }
                 }.defaultScrollAnchor(.bottom).scrollIndicators(.never).modifier(Fades())
             }
             // The field has its place before the key to write comes: a list made lower under lines already drawn was
             // seen in one place and felt in another.
-            if w.pen != nil || w.awaits {
-                field.disabled(w.pen == nil)
-            } else if let t = w.shut {
+            if w.talk.pen != nil || w.talk.awaits {
+                field.disabled(w.talk.pen == nil)
+            } else if let t = w.talk.shut {
                 Text(t).font(.system(size: z(12 * far))).foregroundStyle(.secondary).frame(
                     maxWidth: .infinity, alignment: .leading
                 ).padding(.horizontal, 14).padding(.vertical, 10)
@@ -899,20 +904,24 @@ struct ChatView: View {
     private var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if let p = w.who { Account.face(p, z(24)).padding(.bottom, z(4)).help(p.name) }
-            TextField("Chat", text: $w.line, axis: .vertical).textFieldStyle(.plain).font(.system(size: z(13 * far)))
-                .lineLimit(1...4).focused($typing).onSubmit { w.say() }.padding(.vertical, 8)
-                .onChange(of: w.line) { if w.line.count > w.most { w.line = String(w.line.prefix(w.most)) } }
-            if w.saying {
+            TextField("Chat", text: Bindable(w.talk).line, axis: .vertical).textFieldStyle(.plain).font(
+                .system(size: z(13 * far))
+            )
+            .lineLimit(1...4).focused($typing).onSubmit { w.talk.say() }.padding(.vertical, 8)
+            .onChange(of: w.talk.line) {
+                if w.talk.line.count > w.talk.most { w.talk.line = String(w.talk.line.prefix(w.talk.most)) }
+            }
+            if w.talk.saying {
                 ProgressView().controlSize(.small).frame(width: z(24), height: z(32))
-            } else if !w.line.isEmpty {
-                Button("Send", systemImage: "arrow.up.circle.fill") { w.say() }.labelStyle(.iconOnly).buttonStyle(
+            } else if !w.talk.line.isEmpty {
+                Button("Send", systemImage: "arrow.up.circle.fill") { w.talk.say() }.labelStyle(.iconOnly).buttonStyle(
                     .plain
                 ).font(.system(size: z(20))).foregroundStyle(red).frame(height: z(32)).hand().help("Send")
             }
         }.padding(.leading, 6).padding(.trailing, 12).background(
             .quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         ).padding(10).background { Still() }
-            .onChange(of: w.aiming) { typing = true }
+            .onChange(of: w.talk.aiming) { typing = true }
     }
 }
 

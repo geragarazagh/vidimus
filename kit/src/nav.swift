@@ -342,6 +342,8 @@ extension Library {
         let f = Desk.shared.frames
         return f.isEmpty ? [first] : f.map(\.lib)
     }
+    /// The window a tab stands in now.
+    static func of(_ t: Leaf) -> Library? { all.first { $0.leaves.contains { $0 === t } } }
     static func of(_ w: NSWindow?) -> Library { Desk.shared.frames.first { $0.window === w }?.lib ?? front }
 }
 /// The window a view stands in. Where SwiftUI's environment does not reach (the cells of a Table: a crash in Canticum's

@@ -483,14 +483,8 @@ private struct Opens: ViewModifier {
     @Here private var lib
     var d: Deck
     @Binding var over: Bool
-    private var own: Person? {
-        if case .part(let p, _) = lib.screen { return p }
-        return Store.shared.people.map { Person($0.id) }.first {
-            Store.shared.has[$0]?.decks.contains { $0.id == d.id } == true
-        }
-    }
     func body(content: Content) -> some View {
-        let to: Screen = own.map { .list($0, .other(d.id)) } ?? .playlist(d.id)
+        let to = lib.place(of: d)
         content.contentShape(.rect).hand().onTapGesture { lib.go(to) }.onHover { on in
             withAnimation(Motion.hover) { over = on }
             lib.nav.point(.screen(to, d.name), on)
@@ -499,7 +493,7 @@ private struct Opens: ViewModifier {
             PlaceMenu(to: to, name: d.name)
             Divider()
             Button("Download Playlist…", systemImage: "arrow.down.circle") { DownloadWindow.show(Ordering(d, to), lib) }
-            if let own { DeckEdits(d: d, p: own) }
+            if case .list(let own, _) = to { DeckEdits(d: d, p: own) }
         }
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { lib.go(to) }
     }

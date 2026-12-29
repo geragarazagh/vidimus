@@ -3,7 +3,8 @@ import OSLog
 // What the app keeps between launches: its files and its settings. Everything kept goes through here, so that a file
 // that cannot be read is never written over, and one that could not be written is told of.
 
-/// The settings. Called by its link in a terminal the program does not know its own bundle, and `standard` would then be
+/// The settings. Called by its link in a terminal the program does not know its own bundle, and `standard` would then
+/// be
 /// another app's; a check with a folder of its own (AppFolder.test) has settings of its own as well.
 nonisolated(unsafe) let settings: UserDefaults = {  // unsafe: it is safe in any thread, Apple only has not said so
     if AppFolder.test == nil, Bundle.main.bundleIdentifier == AppFolder.id { return .standard }
@@ -44,7 +45,8 @@ enum Disk {
             return false
         }
     }
-    /// At the end of a file that only grows. `surely`: on the disk itself when it returns, whatever happens to the power.
+    /// At the end of a file that only grows. `surely`: on the disk itself when it returns, whatever happens to the
+    /// power.
     @discardableResult static func append(_ d: Data, _ file: URL, surely: Bool = false) -> Bool {
         do {
             if !FileManager.default.fileExists(atPath: file.path) {

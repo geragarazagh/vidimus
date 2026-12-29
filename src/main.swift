@@ -49,6 +49,7 @@ struct Root: View {
         case .deck(let d, _): "Delete the playlist “\(d.name)”?"
         case .account(let p): "Sign out of \(p.name)’s account?"
         case .past(let p): "Clear \(p.name)’s whole watch history?"
+        case .rows(let l, _): "Remove \(l.count) videos from the watch history?"
         }
     }
     private static func act(_ d: Doom) -> String {
@@ -56,6 +57,7 @@ struct Root: View {
         case .deck: "Delete"
         case .account: "Sign Out"
         case .past: "Clear"
+        case .rows: "Remove"
         }
     }
 }
@@ -148,7 +150,10 @@ struct Root: View {
         guard lib.changing > 0 else { return .terminateNow }
         // A like pressed a moment ago still reaches YouTube.
         Task {
-            for _ in 0..<120 where lib.changing > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            await finish(Store.shared.changes) {
+                let l = Set(await Store.shared.changes.settle(within: 12))
+                return l.isEmpty ? nil : l.sorted().joined(separator: "\n")
+            }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

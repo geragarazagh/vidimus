@@ -24,7 +24,8 @@ import Observation
     @ObservationIgnored private var failed: [Failure] = []
     @ObservationIgnored private var closing = false
 
-    /// Errors that the next changes of the same account would only meet again (it is signed out, no answer comes): those
+    /// Errors that the next changes of the same account would only meet again (it is signed out, no answer comes):
+    /// those
     /// are not sent any more. Any other failure stops nothing but itself.
     @ObservationIgnored var halts: (Error) -> Bool = { _ in false }
     /// Told after the last one of a row, with those that failed.

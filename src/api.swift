@@ -1,8 +1,8 @@
 import Foundation
 import NaturalLanguage
-// YouTube as this app needs it. The lists, likes and comments of an account go through its own sign-in (Session); the
-// picture, search and channels are asked as a guest, who gets the full height of a video, while a signed-in web client
-// gets less (measured 2026-12-25).
+// YouTube as this app needs it. A video is asked for as a guest first, who gets its full height, while a signed-in web
+// client gets less (measured 2026-12-25). An account's lists, likes and comments go through its own sign-in (Session),
+// and so do search and channels where there is an account, for YouTube tells it more of them.
 
 struct Video: Codable, Hashable, Identifiable, Sendable {
     var id: String, title: String
@@ -212,7 +212,7 @@ struct Page: Sendable {
         // heat: how much each hundredth is watched again, 0 to 1
         chat: String? = nil, replay = false, chapters: [Chapter] = [], heat: [Double] = []
 }
-struct Comment: Hashable, Identifiable, Sendable {
+struct Comment: Codable, Hashable, Identifiable, Sendable {
     var id: String, author: String, channelID: String?, art: String?, text: String, when: String, likes: String,
         replies: Int, more: String?, answer: String?
     /// `likes` is the count without this person's own like, `likesWith` with it. The two keys, one to like and one to
@@ -225,7 +225,7 @@ struct Comment: Hashable, Identifiable, Sendable {
     var own = false, pinned = false, loved: String? = nil
     /// Written in none of the preferred languages, and the Mac can put it into one of them.
     var turn: Turn? = nil
-    struct Turn: Hashable, Sendable { var from: String, to: String }
+    struct Turn: Codable, Hashable, Sendable { var from: String, to: String }
 }
 struct Comments: Sendable {
     var list: [Comment], next: String?, count: String, sorts: [(name: String, token: String)], write: String?
@@ -642,7 +642,8 @@ actor YouTube: Wire {
     }
     // MARK: comments and chat
 
-    func comments(_ token: String, who: Person?) async throws -> Comments {
+    /// `turning`: which of them can be put into a language one reads is looked up too; a file of text needs none of it.
+    func comments(_ token: String, who: Person?, turning: Bool = true) async throws -> Comments {
         let j = try await ask("next", ["continuation": token], who: who)
         var facts: [String: J] = [:]
         var tools: [String: J] = [:]
@@ -702,7 +703,7 @@ actor YouTube: Wire {
                     loved: view["toolbarStateKey"].string.map(hearts.contains) == true
                         ? c["toolbar"]["heartActiveTooltip"].string ?? "❤" : nil))
         }
-        let tongues = list.map { Interpreter.spoken($0.text) }
+        let tongues = turning ? list.map { Interpreter.spoken($0.text) } : []
         var ways: [String: Comment.Turn] = [:]
         for l in Set(tongues.compactMap(\.self))
         where !Choice.languages.contains(where: { Tongue.base($0) == Tongue.base(l) }) {

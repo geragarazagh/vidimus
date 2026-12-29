@@ -113,7 +113,7 @@ enum Markdown {
         var count = ""
         var whole = true
         while let t = token, all.count < threads {
-            guard let c = try? await y.comments(t, who: nil) else {
+            guard let c = try? await y.comments(t, who: nil, turning: false) else {
                 whole = false
                 break
             }
@@ -128,7 +128,7 @@ enum Markdown {
             var out: [String: [Comment]] = [:]
             func ask() {
                 if let c = left.popFirst(), let m = c.more {
-                    g.addTask { (c.id, try? await y.comments(m, who: nil).list) }
+                    g.addTask { (c.id, try? await y.comments(m, who: nil, turning: false).list) }
                 }
             }
             for _ in 0..<5 { ask() }

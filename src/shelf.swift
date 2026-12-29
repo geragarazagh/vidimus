@@ -71,6 +71,7 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     private init() {
         saved = Disk.read([Saved].self, Self.index) ?? []
         look()
+        sweepWords()
         if let l = Disk.read([Coming].self, Self.line) {
             coming = l.filter { x in !saved.contains { $0.id == x.id } }
             for c in coming { under[c.id] = Pace() }
@@ -288,6 +289,13 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     }
     /// The words of a saved video lie beside its line in the index, for the time without a connection.
     nonisolated static func words(_ id: String) -> URL { Session.folder.appending(path: "words/\(id).json") }
+    /// The words of films that are here no more; not at their removal, for Undo brings a film back.
+    private func sweepWords() {
+        let here = Set(saved.map { Self.words($0.video.id).lastPathComponent })
+        let folder = Self.words("").deletingLastPathComponent()
+        for u in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where !here.contains(u.lastPathComponent) { try? FileManager.default.removeItem(at: u) }
+    }
     /// Each language, the spoken one first.
     struct Said: Codable, Sendable { var lang: String, cues: [Cue] }
     private func said(_ id: String) -> [Said] {

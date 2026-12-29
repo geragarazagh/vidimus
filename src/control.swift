@@ -193,7 +193,7 @@ import AppKit
             switch i[n - 1] {
             case .video(let v): lib.watch(v)
             case .channel(let c): lib.go(.channel(c.id))
-            case .deck(let d): lib.go(.playlist(d.id))
+            case .deck(let d): lib.go(lib.place(of: d))
             default: return "!that row is not opened"
             }
         case "aside":
@@ -202,7 +202,7 @@ import AppKit
             switch i[n - 1] {
             case .video(let v): lib.aside(v)
             case .channel(let c): lib.aside(.channel(c.id), name: c.name)
-            case .deck(let d): lib.aside(.playlist(d.id), name: d.name)
+            case .deck(let d): lib.aside(lib.place(of: d), name: d.name)
             default: return "!that row is not opened"
             }
         case "windows":
@@ -304,7 +304,7 @@ import AppKit
         case "loop" where ["on", "off"].contains(rest): p.loops = rest == "on"
         case "onwards" where ["on", "off"].contains(rest): Choice.onwards = rest == "on"
         case "chat":
-            return (lib.watching?.chat ?? []).map {
+            return (lib.watching?.talk.lines ?? []).map {
                 "\($0.at.map { clock(Int(max(0, $0))) } ?? "")\t\($0.author)\t\($0.paid ?? "")\t\($0.gone == true ? "deleted" : "")\t\($0.text)"
             }.joined(separator: "\n")
         case "chapters":
@@ -385,7 +385,7 @@ import AppKit
             "previous": lib.neighbour(-1)?.id ?? "",
             "took": (p.took * 100).rounded() / 100, "fault": p.fault ?? "", "site": p.bySite, "lent": p.lent,
             "soon": p.soon?.why ?? "", "comments": lib.watching?.comments.count ?? 0,
-            "chat": lib.watching?.chat.count ?? 0, "full": lib.whole, "notice": lib.notice ?? "",
+            "chat": lib.watching?.talk.lines.count ?? 0, "full": lib.whole, "notice": lib.notice ?? "",
             "signedOut": lib.dead?.id ?? "", "recommended": lib.watching?.offered.count ?? 0,
             "liked": lib.watching?.liked as Any? ?? NSNull(), "disliked": lib.watching?.disliked as Any? ?? NSNull(),
             "follows": lib.watching?.page?.follow?.on ?? lib.shown?.follow?.on as Any? ?? NSNull(),
