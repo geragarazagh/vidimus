@@ -72,37 +72,3 @@ final class Solver: @unchecked Sendable {  // @unchecked: the context is touched
         }
     }
 }
-
-/// YouTube keeps a song as one fragmented MP4 whose length AVFoundation reads twice over (Kaset's finding); told as an
-/// HLS list of its
-/// own pieces, cut by the file's index («sidx»), it plays right.
-enum Pieces {
-    static func list(_ url: URL, head: Int, index: Data, after: Int) -> (String, Double)? {
-        let b = [UInt8](index)
-        func n(_ at: Int, _ len: Int) -> Int? {
-            at + len <= b.count ? b[at..<(at + len)].reduce(0) { $0 << 8 | Int($1) } : nil
-        }
-        guard b.count > 32, String(decoding: b[4..<8], as: UTF8.self) == "sidx", let scale = n(16, 4), scale > 0 else {
-            return nil
-        }
-        let long = b[8] == 1
-        let p = long ? 36 : 28
-        guard let gap = long ? n(28, 8) : n(24, 4), let count = n(p + 2, 2), count > 0 else { return nil }
-        var at = after + gap
-        var rows = ""
-        var most = 1.0
-        var whole = 0.0
-        for i in 0..<count {
-            guard let size = n(p + 4 + i * 12, 4), let time = n(p + 8 + i * 12, 4), size >> 31 == 0 else { return nil }
-            let s = Double(time) / Double(scale)
-            most = max(most, s)
-            whole += s
-            rows += "#EXTINF:\(String(format: "%.5f", s)),\n#EXT-X-BYTERANGE:\(size)@\(at)\n\(url.absoluteString)\n"
-            at += size
-        }
-        return (
-            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(Int(most.rounded(.up)))\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"\(url.absoluteString)\",BYTERANGE=\"\(head)@0\"\n\(rows)#EXT-X-ENDLIST\n",
-            whole
-        )
-    }
-}

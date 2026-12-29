@@ -69,11 +69,9 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     var told: ((String) -> Void)?
 
     private init() {
-        if let d = try? Data(contentsOf: Self.index), let s = try? JSONDecoder().decode([Saved].self, from: d) {
-            saved = s
-        }
+        saved = Disk.read([Saved].self, Self.index) ?? []
         look()
-        if let d = try? Data(contentsOf: Self.line), let l = try? JSONDecoder().decode([Coming].self, from: d) {
+        if let l = Disk.read([Coming].self, Self.line) {
             coming = l.filter { x in !saved.contains { $0.id == x.id } }
             for c in coming { under[c.id] = Pace() }
         }
@@ -114,12 +112,8 @@ struct Saved: Codable, Hashable, Identifiable, Sendable {
     func far(_ k: String) -> Bool {
         away.contains(k) || saved.contains { $0.video.id == k && $0.film && away.contains($0.id) }
     }
-    private func write() { put(saved, Self.index) }
-    private func keep() { put(coming, Self.line) }
-    private func put<T: Encodable>(_ x: T, _ u: URL) {
-        try? FileManager.default.createDirectory(at: Session.folder, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(x).write(to: u, options: .atomic)
-    }
+    private func write() { Disk.write(saved, Self.index) }
+    private func keep() { Disk.write(coming, Self.line) }
     /// A path of its own is told whole: the folder may be changed later, and what lies in the old one stays there.
     func url(_ s: Saved) -> URL { s.file.hasPrefix("/") ? URL(filePath: s.file) : Self.usual.appending(path: s.file) }
     /// The whole film of a video, wherever it lies, or whatever else has this key.
@@ -501,10 +495,7 @@ struct Fetch: Sendable {
             for c in captions { if let q = try? await tube.cues(c) { words.append(.init(cues: q, lang: c.lang)) } }
         }
         if whole, !words.isEmpty {
-            try? FileManager.default.createDirectory(
-                at: Shelf.words(id).deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(words.map { Shelf.Said(lang: $0.lang, cues: $0.cues) }).write(
-                to: Shelf.words(id), options: .atomic)
+            Disk.write(words.map { Shelf.Said(lang: $0.lang, cues: $0.cues) }, Shelf.words(id))
         }
         try Task.checkCancellation()
         // With one sound alone YouTube does not say its language; what its machine wrote down does.

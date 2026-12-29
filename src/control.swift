@@ -2,8 +2,7 @@ import AppKit
 
 /// The app from a terminal, for people, agents and checks: one line in, one line out, through a port only this Mac
 /// reaches.
-@MainActor final class Control {
-    nonisolated static let name = "com.geragaraza.vidimus.control"
+@MainActor enum Control {
     nonisolated static let help = """
         usage: vidimus-cli COMMAND      (the app must be open, but for markdown)
           status                    what is shown and what plays, as JSON
@@ -41,31 +40,15 @@ import AppKit
           --version | --help
         """
     private static var lib: Library { .front }
-    init() {
-        let port = CFMessagePortCreateLocal(
-            nil, Self.name as CFString,
-            { _, _, d, _ in
-                let w = (d as Data?).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
-                let out = MainActor.assumeIsolated { Control.answer(w) }
-                return Unmanaged.passRetained(Data(out.utf8) as CFData)
-            }, nil, nil)
-        if let port {
-            CFRunLoopAddSource(CFRunLoopGetMain(), CFMessagePortCreateRunLoopSource(nil, port, 0), .commonModes)
-        }
-    }
-    nonisolated private static func fail(_ s: String) -> Never {
-        FileHandle.standardError.write(Data((s + "\n").utf8))
-        exit(1)
-    }
+    /// false: the app is open already, as another copy.
+    static func listen() -> Bool { Port.open { w in answer(w) } }
     nonisolated static func ask(_ w: [String]) -> Never {
         if ["-h", "--help", "help"].contains(w[0]) {
             print(help)
             exit(0)
         }
-        if w[0] == "--version" {  // Called by its link in ~/.local/bin the program does not know its own bundle.
-            let app = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent()
-            print(app.flatMap(Bundle.init(url:))?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
+        if w[0] == "--version" {
+            print(Port.version)
             exit(0)
         }
         if w[0] == "markdown" {
@@ -74,7 +57,7 @@ import AppKit
                     String($0.1)
                 }
             }
-            guard !ids.isEmpty, ids.count == w.count - 1 else { fail("markdown LINK…") }
+            guard !ids.isEmpty, ids.count == w.count - 1 else { Port.fail("markdown LINK…") }
             Task.detached {
                 var bad = false
                 for i in ids {
@@ -96,20 +79,8 @@ import AppKit
             }
             dispatchMain()
         }
-        if w[0] == "update" { Updates.run { send([$0]) } }
-        guard let s = send(w) else { fail("Vidimus is not open, or did not answer.") }
-        if s.hasPrefix("!") { fail(String(s.dropFirst())) }
-        print(s)
-        exit(0)
-    }
-    /// One line to the running app and its answer; nil: it is not open, or silent.
-    nonisolated private static func send(_ w: [String]) -> String? {
-        guard let p = CFMessagePortCreateRemote(nil, name as CFString) else { return nil }
-        var back: Unmanaged<CFData>?
-        let r = CFMessagePortSendRequest(
-            p, 0, ((try? JSONEncoder().encode(w)) ?? Data()) as CFData, 3, 5, CFRunLoopMode.defaultMode.rawValue, &back)
-        guard r == kCFMessagePortSuccess, let d = back?.takeRetainedValue() as Data? else { return nil }
-        return String(decoding: d, as: UTF8.self)
+        if w[0] == "update" { Updates.run { Port.send([$0]) } }
+        Port.run(w)
     }
     private static func shortcut(_ a: [String]) -> String {
         let k = Keys.shared

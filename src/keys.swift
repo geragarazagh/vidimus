@@ -143,7 +143,7 @@ extension Shortcut.Act {
     private(set) var refused: String?
     private init() {
         all =
-            UserDefaults.standard.data(forKey: "shortcuts").flatMap {
+            settings.data(forKey: "shortcuts").flatMap {
                 try? JSONDecoder().decode([Shortcut].self, from: $0)
             } ?? Self.usual
     }
@@ -164,7 +164,7 @@ extension Shortcut.Act {
     // MARK: changing them
 
     private func save() {
-        if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: "shortcuts") }
+        if let d = try? JSONEncoder().encode(all) { settings.set(d, forKey: "shortcuts") }
         hear()
     }
     @discardableResult func add(_ a: Shortcut.Act, _ v: Double? = nil) -> UUID {
@@ -196,7 +196,7 @@ extension Shortcut.Act {
         stop()
         all = Self.usual
         refused = nil
-        UserDefaults.standard.removeObject(forKey: "shortcuts")
+        settings.removeObject(forKey: "shortcuts")
         hear()
     }
     /// A key does one thing: taken by this one, it is gone from the one that had it. False: it is not to be had,

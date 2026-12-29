@@ -62,12 +62,12 @@ import Observation
     var pace: Float { chosen ?? Choice.speed }
     /// The keys ask for the controls to be seen: counted, so that each time is heard.
     var called = 0
-    private(set) var volume: Float = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1
+    private(set) var volume: Float = settings.object(forKey: "volume") as? Float ?? 1
     var muted = false { didSet { level() } }
-    var subtitles = UserDefaults.standard.bool(forKey: "subtitles") {
+    var subtitles = settings.bool(forKey: "subtitles") {
         didSet {
             if subtitles { lapsed = false }
-            if !lapsed { UserDefaults.standard.set(subtitles, forKey: "subtitles") }
+            if !lapsed { settings.set(subtitles, forKey: "subtitles") }
             words()
         }
     }
@@ -75,7 +75,7 @@ import Observation
     @ObservationIgnored private var lapsed = false
     /// The language they are read in, for every video from now on (nil: as it is spoken), or another of this video's
     /// own.
-    private(set) var wording = UserDefaults.standard.string(forKey: "wording")
+    private(set) var wording = settings.string(forKey: "wording")
     private(set) var worded: Caption?
     /// The languages whose words were saved with a downloaded file; the first is the one spoken.
     private var savedWords: [String] = []
@@ -92,7 +92,7 @@ import Observation
         partial = false
         if c == nil {
             wording = l
-            UserDefaults.standard.set(l, forKey: "wording")
+            settings.set(l, forKey: "wording")
         }
         cues = []
         if subtitles { words() } else { subtitles = true }
@@ -102,7 +102,7 @@ import Observation
     private func ahead() {
         if let f = Self.front, f !== self { f.pause() }
         Self.front = self
-        volume = UserDefaults.standard.object(forKey: "volume") as? Float ?? 1
+        volume = settings.object(forKey: "volume") as? Float ?? 1
         level()
     }
     let place = Place(), surface = Surface(), scenes = Scenes()
@@ -640,7 +640,7 @@ import Observation
     }
     /// The address may have died of age, or the line dropped: three more tries from the same place, then it is said.
     private func broke(_ e: Error?) {
-        if case .later(let s)? = e as? Fault, video?.id == s.video.id {
+        if let s = e as? Soon, video?.id == s.video.id {
             soon = s
             waiting = false
             playing = false
@@ -954,7 +954,7 @@ import Observation
     func louder(_ d: Float) { loud(((volume + d) * 100).rounded() / 100) }
     func loud(_ v: Float) {
         volume = min(1, max(0, v))
-        UserDefaults.standard.set(volume, forKey: "volume")
+        settings.set(volume, forKey: "volume")
         muted = false
     }
     private func level() {
@@ -1291,7 +1291,7 @@ import Observation
         all = []
         try? FileManager.default.removeItem(at: file)
     }
-    private init() { all = (try? JSONDecoder().decode([One].self, from: Data(contentsOf: file))) ?? [] }
+    private init() { all = Disk.read([One].self, file) ?? [] }
     /// Left here a few minutes ago: YouTube and a list read before may not know it yet.
     func lately(_ id: String) -> Bool { stamps[id].map { $0 > .now - 600 } ?? false }
     private var stamps: [String: Date] = [:]
@@ -1301,8 +1301,7 @@ import Observation
             stamps[id] = .now
             all.removeAll { $0.id == id }
             if newValue > 5 { all.insert(One(id: id, at: newValue), at: 0) }
-            try? FileManager.default.createDirectory(at: Session.folder, withIntermediateDirectories: true)
-            try? JSONEncoder().encode(Array(all.prefix(200))).write(to: file, options: .atomic)
+            Disk.write(Array(all.prefix(200)), file)
         }
     }
 }

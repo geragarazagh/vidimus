@@ -160,12 +160,12 @@ class WritingTextView: NSTextView {
     func takeSwitches() {
         Self.open.add(self)
         for k in Self.kept {
-            if let v = UserDefaults.standard.object(forKey: "text.\(k)") as? Bool { setValue(v, forKey: k) }
+            if let v = settings.object(forKey: "text.\(k)") as? Bool { setValue(v, forKey: k) }
         }
     }
     private func keep(_ k: String) {
         guard Self.kept.contains(k), Self.open.contains(self), let v = value(forKey: k) as? Bool else { return }
-        UserDefaults.standard.set(v, forKey: "text.\(k)")
+        settings.set(v, forKey: "text.\(k)")
         for t in Self.open.allObjects where t !== self { t.setValue(v, forKey: k) }
     }
     override func toggleContinuousSpellChecking(_ s: Any?) {

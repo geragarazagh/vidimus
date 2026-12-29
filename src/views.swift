@@ -897,7 +897,7 @@ struct Where: ViewModifier {
         content.overlay(alignment: .topTrailing) {
             if let place {
                 Picker("Search In", selection: $lib.here) {
-                    Text(Library.site).tag(false)
+                    Text(AppFolder.site).tag(false)
                     Text(place).tag(true)
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
                     .padding(6).glassEffect(.regular, in: Capsule()).padding(.horizontal, 12).padding(.top, 4).onHover {
@@ -910,7 +910,7 @@ struct Where: ViewModifier {
 struct Main: View {
     @Here private var lib
     /// Only a press of its button shows or hides it; kept for the next window and launch.
-    @State private var sidebar = UserDefaults.standard.object(forKey: "sidebar") as? Bool ?? true
+    @State private var sidebar = settings.object(forKey: "sidebar") as? Bool ?? true
     @FocusState private var searching: Bool
     private var watch: Bool { if case .watch = lib.screen { true } else { false } }
     /// Before the first sign-in there is nothing to stand in it.
@@ -923,7 +923,7 @@ struct Main: View {
             set: {
                 if !lib.whole, !bare {
                     sidebar = $0 != .detailOnly
-                    UserDefaults.standard.set(sidebar, forKey: "sidebar")
+                    settings.set(sidebar, forKey: "sidebar")
                 }
             })
         let at: Pick? =
@@ -977,7 +977,7 @@ struct Main: View {
             .safeAreaInset(edge: .top, spacing: 0) { if !lib.whole { Tabs() } }
             .navigationTitle(title).navigationSubtitle(subtitle)
             .toolbar { tools }
-            .searchable(text: $lib.query, placement: .toolbar, prompt: Text(Library.site))
+            .searchable(text: $lib.query, placement: .toolbar, prompt: Text(AppFolder.site))
             .searchFocused($searching)
             .onSubmit(of: .search) {
                 lib.search()
@@ -987,7 +987,7 @@ struct Main: View {
             // A name is about to be typed there.
             .onChange(of: lib.wanted) {
                 sidebar = true
-                UserDefaults.standard.set(true, forKey: "sidebar")
+                settings.set(true, forKey: "sidebar")
             }
         }
         .modifier(Above())

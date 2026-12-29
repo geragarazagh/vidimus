@@ -55,13 +55,6 @@ import Foundation
                 d.append(10)
             }
         }
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        if let h = try? FileHandle(forWritingTo: file) {
-            defer { try? h.close() }
-            _ = try? h.seekToEnd()
-            try? h.write(contentsOf: d)
-        } else {
-            try? d.write(to: file)
-        }
+        Disk.append(d, file)
     }
 }

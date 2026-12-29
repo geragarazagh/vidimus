@@ -176,7 +176,7 @@ indirect enum Screen: Codable, Hashable {
 
     private init() {
         // What the lists held last time stands there at once; the fresh ones take their place.
-        for k in (try? JSONDecoder().decode([Kept].self, from: Data(contentsOf: cache))) ?? []
+        for k in Disk.read([Kept].self, cache) ?? []
         where people.contains(where: { $0.id == k.who.id }) {
             feed(.list(k.who, k.liked ? .liked : .later)).items = k.videos.map(Item.video)
         }
@@ -184,7 +184,8 @@ indirect enum Screen: Codable, Hashable {
     }
     func begin() {
         Player.listen()
-        if !has.values.contains(where: \.records) { Places.shared.clear() }
+        // Nobody here keeps a history any more. (`has` empty: it is not known yet, or could not be read.)
+        if !has.isEmpty, !has.values.contains(where: \.records) { Places.shared.clear() }
         signed.forEach {
             meet($0)
             survey($0)
@@ -210,11 +211,9 @@ indirect enum Screen: Codable, Hashable {
     // MARK: what each account has, for the sidebar
 
     /// Kept, so that the sidebar stands whole at the launch and nothing in it moves unless something has changed.
-    private(set) var has: [Person: Has] = {
-        ((try? JSONDecoder().decode(
-            [String: Has].self, from: Data(contentsOf: Session.folder.appending(path: "sections.json")))) ?? [:])
-            .reduce(into: [:]) { $0[Person($1.key)] = $1.value }
-    }()
+    private(set) var has: [Person: Has] = (Disk.read([String: Has].self, sections) ?? [:])
+        .reduce(into: [:]) { $0[Person($1.key)] = $1.value }
+    private static let sections = Session.folder.appending(path: "sections.json")
     @ObservationIgnored private var surveyed: [Person: Date] = [:]
     func survey(_ p: Person, after s: TimeInterval = 0) {
         guard signed.contains(p), surveyed[p] ?? .distantPast < .now - s else { return }
@@ -241,20 +240,19 @@ indirect enum Screen: Codable, Hashable {
         written()
     }
     private func written() {
-        try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: has.map { ($0.key.id, $0.value) })).write(
-            to: Session.folder.appending(path: "sections.json"), options: .atomic)
+        Disk.write(Dictionary(uniqueKeysWithValues: has.map { ($0.key.id, $0.value) }), Self.sections)
     }
     /// What the person has taken out of the sidebar, and the folders left open there.
-    var hidden = Set(UserDefaults.standard.stringArray(forKey: "hidden") ?? []) {
-        didSet { UserDefaults.standard.set(hidden.sorted(), forKey: "hidden") }
+    var hidden = Set(settings.stringArray(forKey: "hidden") ?? []) {
+        didSet { settings.set(hidden.sorted(), forKey: "hidden") }
     }
-    var open = Set(UserDefaults.standard.stringArray(forKey: "open") ?? []) {
-        didSet { UserDefaults.standard.set(open.sorted(), forKey: "open") }
+    var open = Set(settings.stringArray(forKey: "open") ?? []) {
+        didSet { settings.set(open.sorted(), forKey: "open") }
     }
     /// Whether what YouTube recommends stands beside a video. Nobody has said: as the account's watch history, which
     /// they are made of.
-    var beside = UserDefaults.standard.object(forKey: "beside") as? Bool {
-        didSet { UserDefaults.standard.set(beside, forKey: "beside") }
+    var beside = settings.object(forKey: "beside") as? Bool {
+        didSet { settings.set(beside, forKey: "beside") }
     }
     func recommends(_ p: Person?) -> Bool { beside ?? p.flatMap { has[$0]?.records } ?? false }
 
@@ -285,8 +283,7 @@ indirect enum Screen: Codable, Hashable {
                 feeds[.list(p, l)].map { Kept(who: p, liked: l == .liked, videos: Array($0.videos.prefix(60))) }
             }
         }
-        try? FileManager.default.createDirectory(at: Session.folder, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(k).write(to: cache, options: .atomic)
+        Disk.write(k, cache)
     }
 
     func feed(_ s: Screen) -> Feed {
@@ -415,8 +412,8 @@ indirect enum Screen: Codable, Hashable {
         }
     }
     /// YouTube no longer sees this one: told once, and until a new sign-in everything goes on as a guest.
-    func lost(_ p: Person) {
-        signed.remove(p)
+    func lost(_ p: Person?) {
+        guard let p, signed.remove(p) != nil else { return }
         Library.front.dead = p
     }
     func signed(in p: Person) {
@@ -959,7 +956,7 @@ enum Doom: Hashable, Identifiable {
 @MainActor @Observable final class Library {
     /// The window of the launch. The others are made by Desk (player-kit).
     static let first = {
-        let who = known(UserDefaults.standard.string(forKey: "active")) ?? Person.all.first
+        let who = known(settings.string(forKey: "active")) ?? Person.all.first
         return Library(Nav(fresh(who)), who)
     }()
     private static func known(_ id: String?) -> Person? { Person.all.first { $0.id == id } }
@@ -1031,7 +1028,7 @@ enum Doom: Hashable, Identifiable {
     func gone(_ p: Person) {
         if active == p {
             active = Person.all.first
-            UserDefaults.standard.set(active?.id, forKey: "active")
+            settings.set(active?.id, forKey: "active")
             store.strange()
             watching?.change(acting)
         }
@@ -1231,7 +1228,7 @@ enum Doom: Hashable, Identifiable {
             if let w = t.own.watching, w.who != acting { w.change(acting) }
         } else if case .watch = t.screen, let w = t.own.watching?.who, w != active, signed.contains(w) {
             active = w
-            UserDefaults.standard.set(w.id, forKey: "active")
+            settings.set(w.id, forKey: "active")
             store.strange()
         }
         guard first else { return }
@@ -1257,7 +1254,7 @@ enum Doom: Hashable, Identifiable {
         case .list(let p, _), .part(let p, _):
             if p != active {
                 active = p
-                UserDefaults.standard.set(p.id, forKey: "active")
+                settings.set(p.id, forKey: "active")
                 store.strange()
             }
         default: break
@@ -1265,7 +1262,6 @@ enum Doom: Hashable, Identifiable {
     }
     func unask() { greet(screen) }
     /// What the search fields are named by; what a new tab begins with; what stands in a tab's own field.
-    static let site = "YouTube"
     var fresh: Screen { Self.fresh(acting) }
     /// Home, where YouTube has one for the account and it is not taken out of the sidebar; else an empty sheet, as
     /// YouTube's own Home is without a history.
@@ -1633,7 +1629,7 @@ enum Doom: Hashable, Identifiable {
     func hand(to p: Person) {
         active = p
         handed = Set(leaves.filter { $0 !== leaf && $0.own.watching != nil }.map(\.id))
-        UserDefaults.standard.set(p.id, forKey: "active")
+        settings.set(p.id, forKey: "active")
         if let w = watching {
             w.change(acting)
             if player.bySite { player.again() }
@@ -1651,7 +1647,7 @@ enum Doom: Hashable, Identifiable {
         if case .signedOut(let p)? = e as? Fault {
             store.lost(p)
         } else if !(e is CancellationError) {
-            notice = (e as? Fault)?.localizedDescription ?? "No connection."
+            notice = e.localizedDescription
         }
     }
 
@@ -2051,7 +2047,7 @@ enum Doom: Hashable, Identifiable {
         do {
             let f = try await YouTube.shared.facts(video.id)
             r = (f.video, f.text)
-        } catch Fault.later(let s) { r = (s.video, s.text) } catch {
+        } catch let s as Soon { r = (s.video, s.text) } catch {
             nameless = true
             christen()
             return

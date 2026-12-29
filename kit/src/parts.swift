@@ -116,7 +116,7 @@ struct Lit: ButtonStyle {
     static let steps: [CGFloat] = [0.75, 1, 1.25, 1.5, 1.75, 2]
     private(set) var k: CGFloat
     private init() {
-        let k = UserDefaults.standard.double(forKey: "zoom")
+        let k = settings.double(forKey: "zoom")
         self.k = Self.steps.first { $0 == k } ?? 1
     }
     var more: CGFloat? { Self.steps.first { $0 > k } }
@@ -124,7 +124,7 @@ struct Lit: ButtonStyle {
     func set(_ n: CGFloat?) {
         guard let n else { return }
         k = n
-        UserDefaults.standard.set(Double(n), forKey: "zoom")
+        settings.set(Double(n), forKey: "zoom")
     }
 }
 /// A size as it is at the zoom chosen. Read in a view's body, it draws the view anew when the zoom changes.
@@ -904,7 +904,7 @@ struct TabField: NSViewRepresentable {
         f.isBordered = false
         f.drawsBackground = false
         f.focusRingType = .none
-        f.placeholderString = Library.site
+        f.placeholderString = AppFolder.site
         f.usesSingleLineMode = true
         f.cell?.isScrollable = true
         f.cell?.wraps = false

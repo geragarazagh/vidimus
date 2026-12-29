@@ -2,18 +2,14 @@ import Foundation
 
 /// Where the app keeps what it knows; a check gives a folder of its own.
 enum AppFolder {
-    static let id = "com.geragaraza.vidimus", name = "Vidimus"
+    static let id = "com.geragaraza.vidimus", name = "Vidimus", site = "YouTube"
     static let test = ProcessInfo.processInfo.environment["VIDIMUS_HOME"].map { URL(filePath: $0) }
     static let url = test ?? URL.applicationSupportDirectory.appending(path: name)
 }
 
 /// What is set once, in the window of ⌘, — read by the requests too, so it lies in the defaults and not in a view.
 enum Choice {
-    /// Called by its link in a terminal the program does not know its own bundle, and `standard` would then be another
-    /// app's.
-    private static var d: UserDefaults {
-        Bundle.main.bundleIdentifier == AppFolder.id ? .standard : UserDefaults(suiteName: AppFolder.id) ?? .standard
-    }
+    private static var d: UserDefaults { settings }
     /// In order: a title or a sound is taken in the first of them it has. They begin as the Mac's own.
     static var languages: [String] {
         get { d.stringArray(forKey: "languages") ?? usual }

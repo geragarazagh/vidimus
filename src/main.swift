@@ -10,6 +10,9 @@ if words.isEmpty, isatty(STDIN_FILENO) == 1, isatty(STDOUT_FILENO) == 1 { Contro
 // VP9, YouTube's better picture, is decoded by the chip, but macOS gives it only to who asks.
 VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
 
+// The lists, the downloads and the sign-ins are written by one copy at a time.
+if !Control.listen() { Port.leaveToTheOther() }
+
 let app = NSApplication.shared
 let delegate = Delegate()
 app.delegate = delegate
@@ -60,7 +63,6 @@ struct Root: View {
 @MainActor final class Delegate: Shell, NSMenuDelegate {
     private var lib: Library { .front }
     private var player: Player { lib.player }
-    private var control: Control?
     override var name: String { "Vidimus" }
 
     override var several: Bool { true }
@@ -86,7 +88,6 @@ struct Root: View {
             lib.picked = []
             return e
         }
-        control = Control()
         Keys.shared.hear()
         lib.begin()
         Shelf.sweep()

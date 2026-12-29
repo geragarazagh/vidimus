@@ -242,35 +242,3 @@ struct Mux: Sendable {
         return Buffer(unsafeBuffer: made)
     }
 }
-
-/// Where in a whole file each stretch of time lies: read off its index («sidx»), so that a part of a video is fetched
-/// alone.
-struct Index: Sendable {
-    var rows: [(from: CMTime, to: CMTime, bytes: Range<Int>)] = []
-    init?(_ d: Data, after: Int) {
-        let b = [UInt8](d)
-        func n(_ at: Int, _ len: Int) -> Int? {
-            at + len <= b.count ? b[at..<(at + len)].reduce(0) { $0 << 8 | Int($1) } : nil
-        }
-        guard b.count > 32, String(decoding: b[4..<8], as: UTF8.self) == "sidx", let scale = n(16, 4), scale > 0 else {
-            return nil
-        }
-        let long = b[8] == 1
-        let p = long ? 36 : 28
-        guard let gap = long ? n(28, 8) : n(24, 4), let count = n(p + 2, 2), count > 0 else { return nil }
-        var at = after + gap
-        var now = 0
-        for i in 0..<count {
-            guard let size = n(p + 4 + i * 12, 4), let time = n(p + 8 + i * 12, 4), size >> 31 == 0 else { return nil }
-            func t(_ n: Int) -> CMTime { CMTime(value: CMTimeValue(n), timescale: CMTimeScale(scale)) }
-            rows.append((t(now), t(now + time), at..<(at + size)))
-            now += time
-            at += size
-        }
-    }
-    func stretch(_ from: Double, _ to: Double) -> (base: CMTime, bytes: Range<Int>)? {
-        let r = rows.filter { $0.to.seconds > from && $0.from.seconds < to }
-        guard let a = r.first, let b = r.last else { return nil }
-        return (a.from, a.bytes.lowerBound..<b.bytes.upperBound)
-    }
-}
