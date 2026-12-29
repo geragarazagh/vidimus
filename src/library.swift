@@ -960,11 +960,6 @@ enum Doom: Hashable, Identifiable {
         return Library(Nav(fresh(who)), who)
     }()
     private static func known(_ id: String?) -> Person? { Person.all.first { $0.id == id } }
-    nonisolated static let folder = AppFolder.url
-    var person: String? {
-        get { active?.id }
-        set { if let p = Self.known(newValue) { active = p } }
-    }
     private var store: Store { .shared }
     let nav: Nav
     var player: Player { leaf.own.player }
