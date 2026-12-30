@@ -3,7 +3,7 @@
 # FAST=1: not optimised, for looking at it. CHECK=FILE.swift: that file with `enum Stub` in it answers for an account, for tests with no sign-in.
 # VERSION, FEED: another number and another feed, for a local test of the updater alone.
 set -e; cd ${0:A:h}
-version=${VERSION:-0.1} feed=${FEED:-${${(M)SIGN_ID:#*4PWXU4KC48*}:+https://github.com/geragarazagh/vidimus/releases/latest/download/appcast.xml}} app=Vidimus.app sign=${SIGN_ID:--}
+version=${VERSION:-0.2} feed=${FEED:-${${(M)SIGN_ID:#*4PWXU4KC48*}:+https://github.com/geragarazagh/vidimus/releases/latest/download/appcast.xml}} app=Vidimus.app sign=${SIGN_ID:--}
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 tmp=$(mktemp -d); trap 'rm -rf $tmp' EXIT; c=$tmp/$app/Contents; mkdir -p $c/{MacOS,Resources,Frameworks}
 
