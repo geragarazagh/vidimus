@@ -22,6 +22,7 @@ import Observation
     fileprivate(set) var leaves: [Leaf]
     fileprivate(set) var leaf: Leaf
     fileprivate(set) var swipe: CGFloat = 0  // how far two fingers have gone: right is back, left is forward
+    var inField = false  // the search field has the keyboard; the window says so (`Frame`)
     var sized = false  // the window has its size: a table made before keeps columns too wide for it
     @ObservationIgnored fileprivate(set) var pointed: Pointed?
     var typing: Leaf.ID?  // the tab in which an address or words are being typed

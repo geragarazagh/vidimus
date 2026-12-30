@@ -973,11 +973,10 @@ struct Welcome: View {
 /// by 36 pt.
 struct Where: ViewModifier {
     @Here private var lib
-    var searching: FocusState<Bool>.Binding
     @State private var over = false  // a press here takes the keyboard out of the field, and this must outlive it
     func body(content: Content) -> some View {
         @Bindable var lib = lib
-        let place = lib.whole || !(searching.wrappedValue || over) ? nil : lib.place
+        let place = lib.whole || !(lib.inField || over) ? nil : lib.place
         content.overlay(alignment: .topTrailing) {
             if let place {
                 Picker("Search In", selection: $lib.here) {
@@ -988,14 +987,13 @@ struct Where: ViewModifier {
                         over = $0
                     }.onDisappear { over = false }.transition(.opacity)
             }
-        }.animation(Motion.over, value: place).onChange(of: lib.here) { if over { searching.wrappedValue = true } }
+        }.animation(Motion.over, value: place).onChange(of: lib.here) { if over { lib.toField() } }
     }
 }
 struct Main: View {
     @Here private var lib
     /// Only a press of its button shows or hides it; kept for the next window and launch.
     @State private var sidebar = settings.object(forKey: "sidebar") as? Bool ?? true
-    @FocusState private var searching: Bool
     private var watch: Bool { if case .watch = lib.screen { true } else { false } }
     /// Before the first sign-in there is nothing to stand in it.
     private var bare: Bool { Store.shared.people.isEmpty && Shelf.shared.saved.isEmpty && Shelf.shared.under.isEmpty }
@@ -1059,17 +1057,16 @@ struct Main: View {
             .controlSize(Scale.shared.k >= 1.75 ? .extraLarge : Scale.shared.k >= 1.25 ? .large : .regular)
             // a small sign in the middle would hold the tabs in the middle too
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(Where(searching: $searching))
+            .modifier(Where())
             .safeAreaInset(edge: .top, spacing: 0) { if !lib.whole { Tabs() } }
             .navigationTitle(title).navigationSubtitle(subtitle)
             .toolbar { tools }
             .searchable(text: $lib.query, placement: .toolbar, prompt: Text(AppFolder.site))
-            .searchFocused($searching)
             .onSubmit(of: .search) {
                 lib.search()
-                searching = false
+                lib.offField()
             }
-            .onChange(of: lib.askSearch) { searching = true }
+            .onChange(of: lib.askSearch) { lib.toField() }
             // A name is about to be typed there.
             .onChange(of: lib.wanted) {
                 sidebar = true

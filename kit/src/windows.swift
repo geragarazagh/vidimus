@@ -96,7 +96,7 @@ import SwiftUI
 @MainActor final class Frame: NSObject, NSWindowDelegate {
     static let name = "Main"
     let window: NSWindow, lib: Library
-    private var bar: NSKeyValueObservation?, shown: NSKeyValueObservation?
+    private var bar: NSKeyValueObservation?, shown: NSKeyValueObservation?, held: NSKeyValueObservation?
     private let corner = NSTitlebarAccessoryViewController()
 
     fileprivate init(_ l: Library, _ shell: Shell, _ place: NSRect?) {
@@ -128,6 +128,13 @@ import SwiftUI
                 w.toolbar?.isVisible = !self.lib.isWhole
                 w.toolbar?.allowsUserCustomization = false
                 w.toolbar?.allowsDisplayModeCustomization = false
+            }
+        }
+        // Looked at a moment later: at the change itself the text has not been told yet whose it is.
+        held = window.observe(\.firstResponder, options: .new) { [weak self] _, _ in
+            DispatchQueue.main.async {
+                guard let self, self.lib.nav.inField != self.inField else { return }
+                self.lib.nav.inField = self.inField
             }
         }
         window.delegate = self
@@ -198,7 +205,9 @@ import SwiftUI
             window.makeFirstResponder(nil)
             wasFull = has && !entering
             if !has { window.toggleFullScreen(nil) }
-        } else if !wasFull {
+        } else if wasFull {
+            hush()
+        } else {
             if entering { turnedBack = true } else if has { window.toggleFullScreen(nil) }
         }
     }
@@ -219,15 +228,39 @@ import SwiftUI
         turnedBack = false
         lib.endWhole()
     }
-    /// The search field that comes back with the toolbar takes the keyboard by itself; Space and F are the video's.
     func windowDidExitFullScreen(_: Notification) {
         wasFull = false
         lib.endWhole()
+        hush()
+    }
+    /// The search field that comes back with the toolbar takes the keyboard by itself; Space and F are the video's.
+    private func hush() {
         for t in [0, 0.1] {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [self] in
                 if window.firstResponder is NSText { window.makeFirstResponder(nil) }
             }
         }
+    }
+
+    // MARK: the search field
+
+    private var inField: Bool { (window.firstResponder as? NSTextView)?.delegate is NSSearchField }
+    /// The keyboard goes to the search field. SwiftUI's `searchFocused` is not used for it: with it the field, once the
+    /// window has left the full screen, was tied to nothing, and what was typed reached nobody (macOS 27.2 and 27.3,
+    /// 2026-12-30). SwiftUI makes the toolbar later than the window, so a new window is asked again for a second.
+    fileprivate func toField(_ tries: Int = 20) {
+        if let s = window.toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first,
+            s.searchField.window != nil
+        {
+            if s.searchField.currentEditor() == nil { s.beginSearchInteraction() }
+        } else if tries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.toField(tries - 1) }
+        }
+    }
+    /// Out of the field again. Later than the Return that asks for it: AppKit marks the words after it, and the field
+    /// kept the keyboard.
+    fileprivate func offField() {
+        DispatchQueue.main.async { [self] in if inField { window.makeFirstResponder(nil) } }
     }
 
     func windowWillReturnUndoManager(_: NSWindow) -> UndoManager? { lib.undo }
@@ -251,6 +284,12 @@ import SwiftUI
         window.close()
         window.contentViewController = nil
     }
+}
+
+extension Library {
+    var inField: Bool { nav.inField }
+    func toField() { Desk.shared.frame(self)?.toField() }
+    func offField() { Desk.shared.frame(self)?.offField() }
 }
 
 /// A tab held outside its strip: its page in small under the pointer, as Safari shows it; over the strip of another
