@@ -283,14 +283,15 @@ actor YouTube: Wire {
     // YouTube's own app for the Vision Pro: the one client that gives a guest a ready HLS list with every height
     // (yt-dlp's finding, measured 2026-12-25).
     static let visionAgent = "com.google.visionos.youtube/1.02 (RealityDevice17,1; U; CPU visionOS 26_5 like Mac OS X)"
-    let net: URLSession = {
+    private(set) var net = YouTube.line()
+    private static func line() -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 12
         c.httpShouldSetCookies = false
         c.httpCookieAcceptPolicy = .never
         c.httpMaximumConnectionsPerHost = 8
         return URLSession(configuration: c)
-    }()
+    }
 
     // MARK: asking
 
@@ -357,27 +358,48 @@ actor YouTube: Wire {
         return r
     }
     static func gain(_ loud: Double) -> Float { Float(min(1, pow(10, -(loud + 14) / 20))) }
-    private func askReel(_ id: String) async throws -> Reel {
+    /// «Sign in to confirm you're not a bot»: said of the asker, not of the video.
+    private static func doubted(_ j: J) -> Bool {
+        let s = j["playabilityStatus"]
+        return s["status"].string == "LOGIN_REQUIRED" && s["reason"].string?.contains("bot") == true
+    }
+    /// A video asked for as a guest. Since the middle of December 2026 YouTube refuses some of them, and it decides
+    /// once for a whole connection: of eight from one address six were let in with every request, two with none; the
+    /// guest and the film made no difference (measured 2026-12-30). So a refusal is asked again over a new connection,
+    /// and the one that was let in is kept. A new guest is taken once, for a mark that has gone bad. Six connections
+    /// refused are no chance: this address is shut out for a while.
+    private func asGuest(_ body: [String: Any], _ client: [String: Any], agent: String, times: Int = 6) async throws
+        -> J
+    {
         var j = J(nil)
-        for last in [false, true] {
+        for n in 1...times {
             let v = try await guest()
+            let line = net
             j = try await post(
-                "player", ["videoId": id, "contentCheckOk": true, "racyCheckOk": true],
-                client: [
-                    "clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple",
-                    "deviceModel": "RealityDevice17,1", "userAgent": Self.visionAgent, "osName": "visionOS",
-                    "osVersion": "26.5.23O471", "hl": "en", "visitorData": v,
-                ],
-                headers: ["User-Agent": Self.visionAgent, "X-Goog-Visitor-Id": v])
-            // «Sign in to confirm you're not a bot» is about the guest, not the video: a new guest is asked once.
-            if j["videoDetails"].there || last { break }
-            visitor = nil
+                "player", body, client: client.merging(["userAgent": agent, "visitorData": v]) { $1 },
+                headers: ["User-Agent": agent, "X-Goog-Visitor-Id": v])
+            if !Self.doubted(j) { break }
+            // Another request may have changed the line meanwhile: its new one is not thrown away.
+            if net === line {
+                net = Self.line()
+                // Closed only when nobody can be about to ask over it: a task begun in a closed session is a crash.
+                Task {
+                    try? await Task.sleep(for: .seconds(30))
+                    line.finishTasksAndInvalidate()
+                }
+            }
+            if n == 3 { visitor = nil }
         }
-        // To a new guest as well: then it is about this connection, and no guest gets a video for some time
-        // (2026-12-26, after a morning of tests).
-        if !j["videoDetails"].there, j["playabilityStatus"]["status"].string == "LOGIN_REQUIRED",
-            j["playabilityStatus"]["reason"].string?.contains("bot") == true
-        {
+        return j
+    }
+    private func askReel(_ id: String) async throws -> Reel {
+        let j = try await asGuest(
+            ["videoId": id, "contentCheckOk": true, "racyCheckOk": true],
+            [
+                "clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple",
+                "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471", "hl": "en",
+            ], agent: Self.visionAgent)
+        if Self.doubted(j) {
             shutAt = .now
             throw Fault.shut
         }
@@ -599,17 +621,14 @@ actor YouTube: Wire {
         // A signed-in television is told by the numbers of another build of the player (yt-dlp's `tv_downgraded`): by
         // the usual ones it hears «The page needs to be reloaded».
         let s = try await solver(who == nil ? "player_ias" : "player_ias_tcl", fresh: fresh)
-        let v = who == nil ? try await guest() : ""
         // To a guest the television is a Samsung.
         let guestly: [String: Any] = [
             "clientName": "TVHTML5", "clientVersion": "5.20260707", "deviceMake": "Samsung", "deviceModel": "UKS9800",
-            "userAgent": Self.tellyAgent, "osName": "Tizen", "osVersion": "2.4.0", "hl": "en", "visitorData": v,
+            "osName": "Tizen", "osVersion": "2.4.0", "hl": "en",
         ]
         let j =
             try await who == nil
-            ? post(
-                "player", Self.asking(id, s), client: guestly,
-                headers: ["User-Agent": Self.tellyAgent, "X-Goog-Visitor-Id": v])
+            ? asGuest(Self.asking(id, s), guestly, agent: Self.tellyAgent, times: isShut ? 1 : 6)
             : post("player", Self.asking(id, s), client: Self.telly, headers: ["User-Agent": Self.cobalt], who: who)
         guard j["playabilityStatus"]["status"].string == "OK" else {
             throw Fault.refused(j["playabilityStatus"]["reason"].string ?? "YouTube does not give this video.")
