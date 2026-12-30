@@ -105,11 +105,11 @@ private enum Safe {
             return
         }
         var r = SecItemUpdate(item(id) as CFDictionary, [kSecValueData: d] as CFDictionary)
-        // nosemgrep (a question at every request to YouTube would make the app of no use; other apps cannot read it)
         if r == errSecItemNotFound {
             var q = item(id)
             q[kSecValueData] = d
             q[kSecAttrLabel] = AppFolder.name
+            // nosemgrep (a question at every request to YouTube would make the app of no use; other apps cannot read it)
             r = SecItemAdd(q as CFDictionary, nil)
         }
         guard r == errSecSuccess else {

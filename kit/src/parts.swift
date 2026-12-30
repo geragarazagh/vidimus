@@ -341,8 +341,8 @@ struct Pill: View {
 /// much as it is dragged and never jumps to the pointer (as the sliders of Control Center); it stands over what is
 /// above, so nothing beside it moves.
 struct Loudness: View {
-    // nosemgrep (the names of two keys for a tooltip, not a secret)
     // size: how big the player's row is; keys: named with the sign
+    // nosemgrep (the names of two keys for a tooltip, not a secret)
     var value: Float, muted: Bool, size: CGFloat, keys = ""
     var ink = AnyShapeStyle(.primary), dim = AnyShapeStyle(.primary)  // the column; the sign itself
     var mute: () -> Void, loud: (Float) -> Void

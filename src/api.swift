@@ -595,6 +595,7 @@ actor YouTube: Wire {
             head: Int, index: ClosedRange<Int>
         var track: Track?  // whose sound, where there is more than one
         // as a list for the player names them; `loud`: this sound's own loudness
+        // nosemgrep (the name of a codec, not a secret)
         var codec = "", wide = 0, high = 0, loud: Double?
     }
     private static let tellyAgent =
